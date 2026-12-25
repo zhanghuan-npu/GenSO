@@ -1,0 +1,116 @@
+{
+  "features": [
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    deviations = np.asarray(d, dtype=float) - mu\n    weights = np.exp(-0.2 * np.arange(t - 1, -1, -1))\n    weighted_sum = float(np.sum(weights * deviations))\n    mad = float(np.mean(np.abs(deviations)))\n    scale = mad if mad > 1e-8 else 1.0\n    return weighted_sum / (scale * float(np.sum(weights)))",
+      "generation": 0,
+      "description": "Compute demand deviations weighted by recency over observed history, then normalize by a robust scale using the mean absolute deviation from nominal for stationary momentum detection.",
+      "rmse": 7.59792981808767,
+      "r2": 0.7900333439137358
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    decay = 0.6\n    weights = np.array([decay ** (t - 1 - i) for i in range(t)])\n    deviations = np.array([d[i] - mu for i in range(t)])\n    numerator = np.sum(weights * deviations)\n    denominator = np.sum(weights)\n    if denominator <= 0.0:\n        return 0.0\n    return float(numerator / denominator)",
+      "generation": 0,
+      "description": "Compute exponentially weighted cumulative demand deviations using decay 0.6, then divide by the weighted count to estimate current autoregressive level deviation from nominal.",
+      "rmse": 2.447760435824554,
+      "r2": 0.9782079745186161
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    decay = 0.7\n    weights = np.array([decay ** (t - 1 - k) for k in range(t)], dtype=float)\n    weighted_z = np.dot(weights, np.array(z, dtype=float))\n    norm = np.sum(weights)\n    if norm <= 1e-12:\n        return 0.0\n    weighted_mean = weighted_z / norm\n    z_arr = np.array(z, dtype=float)\n    weighted_var = np.dot(weights, (z_arr - weighted_mean) ** 2) / norm\n    feature = weighted_mean * math.sqrt(1.0 + weighted_var)\n    return float(feature)",
+      "generation": 0,
+      "description": "Estimate current demand deviation using exponentially weighted observed innovations with decay 0.7, then amplify it by recency-weighted variance to detect strengthening autoregressive momentum.",
+      "rmse": 13.025567699957021,
+      "r2": 0.38290347995277485
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    dev = np.asarray(d, dtype=float) - mu\n    k = 0.25\n    cusum_pos = 0.0\n    cusum_neg = 0.0\n    for i in range(len(dev)):\n        cusum_pos = max(0.0, cusum_pos + dev[i] - k)\n        cusum_neg = max(0.0, cusum_neg - dev[i] - k)\n    scale = max(1.0, np.std(dev))\n    return float((cusum_pos - cusum_neg) / scale)",
+      "generation": 0,
+      "description": "Compare trailing observed demands against nominal by computing a two-sided cumulative sum that fires when recent deviations persistently drift beyond adaptive control limits.",
+      "rmse": 9.922970805098561,
+      "r2": 0.64186793770307
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    w = min(6, t)\n    weights = np.array([0.5**j for j in range(w)], dtype=float)\n    if len(z) < w:\n        weights = weights[:len(z)]\n    shocks = np.array(d[-w:], dtype=float) - mu\n    shocks = shocks[:len(weights)]\n    return float(np.dot(weights, shocks) / np.sum(weights))",
+      "generation": 0,
+      "description": "Exponentially weighted recent demand shock relative to nominal level, blending multiple observed innovations to infer transient autoregressive momentum for order adjustment.",
+      "rmse": 8.621738763873788,
+      "r2": 0.7296356061172593
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    innovations = np.asarray(z, dtype=float)\n    capped = np.clip(innovations, -12.0, 12.0)\n    signed_sq = capped * np.abs(capped)\n    weights = np.exp(-0.15 * np.arange(t - 1, -1, -1))\n    numerator = float(np.sum(weights * signed_sq))\n    norm = float(np.sum(weights))\n    scale = float(np.std(signed_sq)) if t > 1 else 1.0\n    if scale < 1e-8:\n        scale = 1.0\n    return numerator / (norm * scale)",
+      "generation": 1,
+      "description": "Measure lagged demand impulse asymmetry from observed history using signed squared deviations, capped and exponentially smoothed, to capture directional shock momentum.",
+      "rmse": 8.849874640729514,
+      "r2": 0.7151383311533053
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    decay = 0.7\n    weights = np.array([decay ** (t - 1 - i) for i in range(t)], dtype=float)\n    innovations = np.array(z, dtype=float)\n    numerator = np.sum(weights * innovations)\n    denominator = np.sum(weights)\n    if denominator <= 0.0:\n        return 0.0\n    return float((numerator / denominator) * mu)",
+      "generation": 1,
+      "description": "Estimate recent innovation momentum by exponentially weighted mean of observed zero-mean innovations, then scale by nominal demand for autoregressive level adjustment.",
+      "rmse": 12.265621585989136,
+      "r2": 0.45280905730707255
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    z_arr = np.asarray(z, dtype=float)\n    d_arr = np.asarray(d, dtype=float)\n    weights = np.array([decay ** (t - 1 - k) for k in range(t)], dtype=float) if False else np.exp(-0.35 * np.arange(t - 1, -1, -1, dtype=float))\n    dm = d_arr - mu\n    change = np.diff(dm, prepend=0.0)\n    weighted_change = np.dot(weights, change)\n    level = np.dot(weights, dm)\n    total_w = np.sum(weights)\n    if total_w <= 1e-12:\n        return 0.0\n    weighted_change /= total_w\n    level /= total_w\n    residual = dm - level\n    var_est = np.dot(weights, residual ** 2) / total_w\n    scale = math.sqrt(max(var_est, 1e-12) + 1.0)\n    feature = weighted_change / scale\n    return float(feature)",
+      "generation": 2,
+      "description": "Weighted change in cumulative demand deviation captures recent trend slope, then normalizes by path-length-scaled volatility to detect sustained demand drift.",
+      "rmse": 13.864123357099565,
+      "r2": 0.3008914650203547
+    }
+  ],
+  "invalid_features": [],
+  "subsets": {
+    "all": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    decay = 0.6\n    weights = np.array([decay ** (t - 1 - i) for i in range(t)])\n    deviations = np.array([d[i] - mu for i in range(t)])\n    numerator = np.sum(weights * deviations)\n    denominator = np.sum(weights)\n    if denominator <= 0.0:\n        return 0.0\n    return float(numerator / denominator)",
+      "generation": 0,
+      "description": "Compute exponentially weighted cumulative demand deviations using decay 0.6, then divide by the weighted count to estimate current autoregressive level deviation from nominal.",
+      "rmse": 2.447760435824554,
+      "r2": 0.9782079745186161,
+      "count": 8,
+      "archived": 8
+    },
+    "last_generation": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    decay = 0.6\n    weights = np.array([decay ** (t - 1 - i) for i in range(t)])\n    deviations = np.array([d[i] - mu for i in range(t)])\n    numerator = np.sum(weights * deviations)\n    denominator = np.sum(weights)\n    if denominator <= 0.0:\n        return 0.0\n    return float(numerator / denominator)",
+      "generation": 0,
+      "description": "Compute exponentially weighted cumulative demand deviations using decay 0.6, then divide by the weighted count to estimate current autoregressive level deviation from nominal.",
+      "rmse": 2.447760435824554,
+      "r2": 0.9782079745186161,
+      "count": 4,
+      "archived": 4
+    },
+    "selected": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    decay = 0.6\n    weights = np.array([decay ** (t - 1 - i) for i in range(t)])\n    deviations = np.array([d[i] - mu for i in range(t)])\n    numerator = np.sum(weights * deviations)\n    denominator = np.sum(weights)\n    if denominator <= 0.0:\n        return 0.0\n    return float(numerator / denominator)",
+      "generation": 0,
+      "description": "Compute exponentially weighted cumulative demand deviations using decay 0.6, then divide by the weighted count to estimate current autoregressive level deviation from nominal.",
+      "rmse": 2.447760435824554,
+      "r2": 0.9782079745186161,
+      "count": 4,
+      "archived": 4
+    }
+  },
+  "reported_metrics": {
+    "all": {
+      "rmse": "2.447760",
+      "r2": "0.978208"
+    },
+    "last_generation": {
+      "rmse": "2.447760",
+      "r2": "0.978208"
+    },
+    "selected": {
+      "rmse": "2.447760",
+      "r2": "0.978208"
+    }
+  },
+  "horizon": 20,
+  "alpha": 0.75,
+  "method": "Inventory + a0.75_GenSO-z",
+  "run_id": 10,
+  "fitting_paths": 50,
+  "test_paths": 1000,
+  "periods": [
+    2,
+    20
+  ],
+  "source_summary": "t20_a0.75_GenSO-z_10.json",
+  "source_evolution": "t20_a0.75_GenSO-z_\u6f14\u5316_10.zip"
+}

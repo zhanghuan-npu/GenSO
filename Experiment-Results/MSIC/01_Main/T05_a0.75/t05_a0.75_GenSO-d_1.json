@@ -1,0 +1,82 @@
+{
+  "inventory_coefficient": -1,
+  "prompt": "[Task]: Design exactly one candidate basis function for the generalized decision rule in the multistage stochastic optimization problem below. The function should map the available uncertain input to a single scalar feature that captures meaningful problem structure and may improve the decision rule. First, describe the new basis function's mathematical meaning and main steps in exactly 20 words and one sentence. Enclose that description in a single pair of braces. Then, in the same response, provide the basis function as executable Python code using the specified interface. The problem is formally described as follows:\n A single product is managed for T=5 periods. The nominal demand level is mu=200. Demand has an unknown autoregressive structure. In period t=0,...,T-1, H_t=(D_0,...,D_{t-1}) is the observed demand history. Order q_t in [0,260] before observing D_t. Delivery is immediate, unmet demand carries forward, and X_t is the opening net inventory. The cost and inventory transition are\nX_0=0, X_{t+1}=X_t+q_t-D_t.\nC_t(q,x')=0.1*q+0.02*[x']^+ + b_t*[-x']^+, where [u]^+=max(u,0), b_t=0.4 before the last period and b_{T-1}=4.0.\n\nDynamic program:\nV_T(x,H_T)=0.\nV_t(x,H_t)=min_{0<=q<=260} E[C_t(q,x+q-D_t)+V_{t+1}(x+q-D_t,H_{t+1}) | H_t].\n\nPolicy: u_{it}=a_t+sum_k w_{tk} f_k(t,d_i[:t],mu)-X_{it}. Execute q=clip(u,0,260) with actual opening inventory. Let R=u+X (desired pre-demand stock). The fitting LP uses opening inventory bounds L<=X<=H starting at L=H=0. For each path and period impose U>=max(0,R-L), L_next<=min(R,L+260)-D, H_next>=max(R,H)-D. Fit all free coefficients jointly by minimizing mean total upper cost over 50 paths, summing 0.1 U + 0.02 [H_next]^+ + b_t [-L_next]^+ across periods. Select by actual cost on 50 independent validation paths.\nDesign an order adjustment feature. The rule already subtracts opening net inventory with fixed coefficient -1. Do not encode inventory again. Infer demand dynamics using only the demand histories below. Return one scalar feature, zero at t=0. The intercept handles the initial period.\nFive fitting demand paths:\nPath 1: d=[183.60070178, 212.18959678, 225.33309796, 201.03399571, 212.65493732]\nPath 2: d=[219.2985187, 180.64702605, 165.03559292, 210.74306306, 172.97112047]\nPath 3: d=[160.49620567, 208.845494, 203.21070579, 241.21475797, 223.01499341]\nPath 4: d=[171.30951173, 150.4283103, 117.9363345, 148.90729924, 153.96554593]\nPath 5: d=[178.87118737, 158.34817469, 143.03268637, 139.00733122, 149.56370559] The recourse decisions made by the decision rule must maintain non-anticipativity, meaning they can only use information that is available at the time the decision is made. If no uncertainty has been observed at that stage, the decision is here-and-now and the function should return 0.0.\n \n[Function I/O]: You should implement a Python function in the format of: \ndef get_feature(t: int, d: np.ndarray, mu: float) -> float: \nThe function should accept 3 inputs: 't', 'd', 'mu', and should return 1 output: 'feature'.\nt is zero-based. d contains exactly the t demands observed before this order and is empty at t=0. mu is the nominal demand level. Return a finite scalar computed only from these inputs. NumPy (np) and math are available.\nExample Code:\n def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    return float(d[-1] - mu) if t else 0.0\n\n[Requirements]: Follow these requirements strictly:\n- Generate deterministic code: do not use random values, random seeds, or other external state.\n- Do not use direct or indirect recursion, and do not define or call auxiliary user-defined functions.\n- The only permitted libraries are NumPy and math. Do not import or use any other package unless it is explicitly authorized. Apart from the generated basis function itself, call functions only from NumPy or math; use Python operators and indexing for all other logic.\n- Import NumPy only as `import numpy as np` and math only as `import math`. Qualify every NumPy function or constant with `np.` and every math function or constant with `math.`; do not use `from ... import ...` or alternative aliases.\n- Use only the supplied arguments and respect all stated information-availability restrictions. Do not read files, access the network, launch processes, inspect the runtime environment, or use `eval` or `exec`.\n- Do not rely on global variables other than the explicitly permitted library namespaces. Any value not received through the function arguments must be defined locally inside the generated function before use.\n- Keep the function finite and well-defined over the full input support. Protect division, logarithms, roots, and other domain-sensitive operations, and avoid numerical overflow or unstable scaling.\n- Preserve the specified function name, signature, and scalar return format. Do not mutate the inputs or rely on mutable global state.\n- Follow the output format specified by the current task. Do not include Markdown fences, explanations, examples, or any unrequested text.\nReturn exactly two parts in this order:\n1. One single-line, exactly 20-word English sentence describing the feature's mathematical meaning and main steps, enclosed in one pair of braces: `{description}`.\n2. The complete executable Python function code immediately after the description, without a label or Markdown fence.\n",
+  "model": "deepseek-v4-pro",
+  "horizon": 5,
+  "alpha": 0.75,
+  "method": "Inventory + a0.75_GenSO-d",
+  "run_id": 1,
+  "evolution_seed": 2024,
+  "population_size": 20,
+  "generations": 10,
+  "paths": 1000,
+  "feature_inputs": [
+    "t",
+    "d",
+    "mu"
+  ],
+  "order_fit": "inventory_truncated_lp",
+  "mean": 115.53545798025496,
+  "std": 42.942373606813725,
+  "validation": 106.22026111130008,
+  "individual": {
+    "H": 3,
+    "descriptions": [
+      "Feature fits an exponentially weighted lag-one autoregression demand slope, normalizing by smoothed absolute level to produce bounded momentum signal starting zero.",
+      "Feature estimates next-period demand as an exponentially weighted moving average of past demand observations, then returns deviation from nominal demand.",
+      "Computes an exponentially smoothed forecast error using single exponential smoothing on demand history, then converts it to a mean-scaled z-score adjustment."
+    ],
+    "basis_codes": [
+      "def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    if t == 1:\n        return float((d[0] - mu) / (abs(d[0]) + 1.0))\n    \n    alpha = 0.35\n    # Smooth absolute level denominator\n    abs_level = abs(d[0]) + 1.0\n    for i in range(1, t):\n        abs_level = (1.0 - alpha) * abs_level + alpha * (abs(d[i]) + 1.0)\n    \n    # Exponentially weighted lag-one covariance and variance\n    cov = 0.0\n    var = 0.0\n    norm = 0.0\n    lam = 0.9\n    for i in range(1, t):\n        weight = lam ** (t - 1 - i)\n        x0 = d[i-1] - mu\n        x1 = d[i] - mu\n        cov += weight * x0 * x1\n        var += weight * x0 * x0\n        norm += weight\n    if norm < 1e-12:\n        return 0.0\n    if var / norm < 1e-12:\n        raw_slope = 0.0\n    else:\n        raw_slope = (cov / norm) / (var / norm)\n    \n    # Shrink slope toward 0 using denominator scaling\n    shrink = abs_level / (abs_level + 40.0)\n    feature = raw_slope * shrink / (abs(raw_slope) + 2.0)\n    return float(feature)",
+      "def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    hist = np.asarray(d, dtype=float)\n    alpha = 0.7\n    weights = np.power(alpha, np.arange(t - 1, -1, -1))\n    weights /= np.sum(weights)\n    ewma = float(np.dot(weights, hist))\n    return float(ewma - mu)",
+      "def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    hist = np.asarray(d, dtype=float)\n    alpha = 0.5\n    smoothed = hist[0]\n    for i in range(1, t):\n        smoothed = alpha * hist[i] + (1.0 - alpha) * smoothed\n    forecast_error = hist[-1] - smoothed\n    std_est = max(float(np.std(hist)), 1e-6)\n    return float(forecast_error / std_est) * float(mu / max(smoothed, 1e-6))"
+    ],
+    "y_coef": [
+      [
+        260.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        255.17978709999443,
+        -133.9215853710968,
+        2.0021627156953214,
+        0.0
+      ],
+      [
+        240.5241240416168,
+        44.78604892106816,
+        1.4640454730147499,
+        -1.269822517082689
+      ],
+      [
+        235.67166257258992,
+        45.21418756329166,
+        1.4747030601628468,
+        4.712384996740627
+      ],
+      [
+        226.95163273013392,
+        39.438487389796585,
+        0.9477687827863321,
+        9.741597595369516
+      ]
+    ],
+    "objective": 106.22026111130008
+  },
+  "center": {
+    "status": "evaluated",
+    "features": [
+      {
+        "generation": 5,
+        "description": "Feature calculates exponentially smoothed demand anomaly using only history, combining level tracking with a bounded ratio to nominal for early non-anticipative adjustment.",
+        "code": "def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    if t == 1:\n        smoothed = d[0]\n    else:\n        alpha = 0.6\n        smoothed = d[0]\n        for i in range(1, t):\n            smoothed = alpha * d[i] + (1.0 - alpha) * smoothed\n    error = smoothed - mu\n    ratio = error / (abs(error) + mu)\n    return float(ratio)",
+        "direct_rmse": 201.87382684846585,
+        "affine_rmse": 3.6360219257607427,
+        "seed": false
+      }
+    ],
+    "distinct_features": 42
+  }
+}

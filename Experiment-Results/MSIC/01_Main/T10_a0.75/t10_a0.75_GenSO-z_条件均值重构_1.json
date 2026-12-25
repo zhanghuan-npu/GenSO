@@ -1,0 +1,396 @@
+{
+  "features": [
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    weighted_sum = 0.0\n    weight_total = 0.0\n    power = 1.0\n    for i in range(t - 1, -1, -1):\n        w = power\n        weighted_sum += w * (d[i] - mu)\n        weight_total += w\n        power *= (1.0 - alpha)\n    return float(weighted_sum / weight_total)",
+      "generation": 0,
+      "description": "Smoothed exponentially weighted mean of recent demand deviations from nominal, capturing autoregressive momentum while damping short-run noise to adjust the pre-demand stock target.",
+      "rmse": 3.8931782681244944,
+      "r2": 0.9582024670418409
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.25\n    fc_err = d[-1] - mu\n    if t == 1:\n        prev_dev = 0.0\n    else:\n        prev_dev = d[-2] - mu\n    return float(alpha * z[-1] + (1.0 - alpha) * prev_dev)",
+      "generation": 0,
+      "description": "Smoothed exponentially weighted one-step forecast error autocorrelation between current innovation and preceding demand deviation detects persistent demand drift for order reduction.",
+      "rmse": 5.3126430521613175,
+      "r2": 0.9221670766274948
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    dev = np.array(d) - mu\n    alpha = 0.25\n    weights = np.power(1.0 - alpha, np.arange(t - 1, -1, -1))\n    weights = weights / np.sum(weights)\n    num = np.sum(weights * dev)\n    lag_abs = np.abs(dev[:-1]) if t > 1 else np.array([1.0])\n    lag_weights = np.power(1.0 - alpha, np.arange(len(lag_abs) - 1, -1, -1))\n    lag_weights = lag_weights / np.sum(lag_weights)\n    den = np.sum(lag_weights * lag_abs)\n    denom = max(den, 1e-6)\n    return float(np.clip(num / denom, -2.0, 2.0))",
+      "generation": 0,
+      "description": "Smoothed exponentially weighted ratio of recent demand deviation to lagged absolute deviation, capturing volatility-adjusted momentum persistence without duplicating inventory or existing features.",
+      "rmse": 9.257001679641284,
+      "r2": 0.763689644770313
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    dev = np.asarray(d, dtype=float) - mu\n    weights = np.power(1.0 - alpha, np.arange(t - 1, -1, -1))\n    num = np.sum(weights * dev)\n    den = np.sum(weights)\n    mean_dev = num / den if den > 0 else 0.0\n    var_num = np.sum(weights * (dev - mean_dev) ** 2)\n    var_den = np.sum(weights)\n    scale = math.sqrt(var_num / var_den) if var_den > 0 and var_num > 0 else 0.0\n    latest_dev = dev[-1]\n    if scale > 1e-12:\n        ratio = latest_dev / scale\n    else:\n        ratio = latest_dev\n    return float(math.tanh(ratio))",
+      "generation": 0,
+      "description": "Exponentially weighted ratio of current demand deviation to its exponentially weighted standard deviation, producing a bounded volatility-adjusted momentum signal for order adjustment.",
+      "rmse": 9.40614254161839,
+      "r2": 0.7560138469150574
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    deviations = np.array(d, dtype=float) - mu\n    positive = np.maximum(deviations, 0.0)\n    total_abs = np.abs(deviations)\n    weights = np.exp(-np.arange(t, 0, -1, dtype=float) / 3.0)\n    pos_sum = float(np.dot(weights, positive))\n    abs_sum = float(np.dot(weights, total_abs)) + 1e-8\n    return float(pos_sum / abs_sum)",
+      "generation": 0,
+      "description": "Smoothed exponentially weighted ratio of positive to total recent demand deviations, censored near zero, signaling bullish demand persistence for order amplification.",
+      "rmse": 10.12017069345779,
+      "r2": 0.7175655015308033
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    recent = min(t, 6)\n    devs = np.array(d[-recent:]) - mu\n    signs = np.where(devs >= 0, 1.0, -1.0)\n    weights = np.exp(-0.35 * np.arange(recent - 1, -1, -1))\n    weighted_signs = signs * weights\n    score = np.prod(np.abs(weighted_signs) + 1e-6)\n    if np.sum(weighted_signs) < 0:\n        score = -score\n    return float(np.tanh(score / 10.0))",
+      "generation": 0,
+      "description": "Exponentially weighted cumulative product of sign-changed recent demand deviations detects low-frequency reversal persistence relative to nominal demand for cautious stock adjustment.",
+      "rmse": 12.26832858024313,
+      "r2": 0.584938103464766
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.3\n    signed_num = 0.0\n    denom = 0.0\n    weight = 1.0\n    total_weight = 0.0\n    for i in range(0, t):\n        if i == 0:\n            lag_abs = 1.0\n        else:\n            lag_abs = abs(d[i-1] - mu) + 1.0\n        numerator = (d[i] - mu) / lag_abs\n        signed_num += weight * numerator\n        denom += weight * abs(numerator)\n        total_weight += weight\n        weight *= (1.0 - alpha)\n    if denom < 1e-8 or total_weight < 1e-8:\n        return 0.0\n    raw = signed_num / denom\n    return float(max(-1.0, min(1.0, raw)))",
+      "generation": 0,
+      "description": "Smoothed exponentially weighted ratio of recent signed demand deviations to lagged absolute deviations, normalizing trend persistence while suppressing noise-induced order overcompensation.",
+      "rmse": 15.924582774959745,
+      "r2": 0.3006763861088231
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    z_arr = np.asarray(z, dtype=float)\n    d_arr = np.asarray(d, dtype=float)\n    shocks = d_arr - mu\n    alt = shocks[1:] * shocks[:-1]\n    alt = np.clip(alt, -1e6, 1e6)\n    weights = np.power(0.87, np.arange(t - 1, 0, -1, dtype=float))\n    weighted = alt * weights\n    denom = np.sum(weights) + 1e-12\n    return float(np.sum(weighted) / denom)",
+      "generation": 0,
+      "description": "Exponentially weighted absolute demand shock sequence uses alternating signs to measure oscillation energy, signaling unstable fluctuations for proactive safety-stock adjustment.",
+      "rmse": 19.340541164382586,
+      "r2": -0.03152393988443092
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    numer = 0.0\n    denom = 0.0\n    weight = 1.0\n    for i in range(t):\n        dev = d[i] - mu\n        numer += weight * dev\n        denom += weight * abs(dev)\n        weight *= (1.0 - alpha)\n    denom = denom + 1e-8\n    return float(np.tanh(numer / denom))",
+      "generation": 0,
+      "description": "Exponentially smoothed ratio of latest demand deviation to exponentially weighted mean absolute deviation, yielding bounded volatility-normalized stock adjustment momentum.",
+      "rmse": 13.981912586607383,
+      "r2": 0.4608926743703873
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    arr_z = np.asarray(z, dtype=float)\n    arr_d = np.asarray(d, dtype=float)\n    alpha = 0.35\n    max_k = min(t, 5)\n    weights = np.array([alpha * (1.0 - alpha) ** i for i in range(max_k)], dtype=float)\n    weights = weights / (np.sum(weights) + 1e-12)\n    z_rel = arr_z[-max_k:] / (mu + 1e-9)\n    score = float(np.dot(weights, z_rel))\n    d_scale = np.sqrt(np.mean((arr_d[-max_k:] - mu) ** 2)) + 1e-9\n    return float(np.tanh(score / d_scale))",
+      "generation": 0,
+      "description": "Smoothed exponentially weighted sum of recent demand-innovation deviations divided by lagged demand scale, capturing bounded regime and volatility-adjusted momentum for order adjustment.",
+      "rmse": 15.812258817335996,
+      "r2": 0.31050694409240875
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    alpha = 0.35\n    changes = np.diff(d)\n    weighted = 0.0\n    decay = 1.0\n    for i in range(len(changes) - 1, -1, -1):\n        weighted += decay * changes[i]\n        decay *= alpha\n    scale = 20.0 * (1.0 - alpha ** len(changes)) / (1.0 - alpha) if alpha != 1.0 else len(changes)\n    if scale <= 0.0:\n        return 0.0\n    feature = weighted / scale\n    return float(max(-1.0, min(1.0, feature)))",
+      "generation": 0,
+      "description": "Exponential smoothing of one-lag demand changes with sign-weighted magnitude creates a bounded momentum proxy that detects accelerating versus decelerating demand trends.",
+      "rmse": 17.261822450771096,
+      "r2": 0.1782960804804432
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 8:\n        return 0.0\n    lag8 = d[-8] - mu\n    window = np.abs(np.asarray(d[-8:], dtype=float) - mu)\n    denom = float(np.mean(window))\n    if denom < 1e-8:\n        return 0.0\n    return float(np.tanh(lag8 / denom))",
+      "generation": 0,
+      "description": "Bounded signed lag-8 demand deviation divided by smoothed absolute lag-1 to lag-8 deviations captures seasonal reversal persistence after eight periods, normalizing volatility for stock adjustment.",
+      "rmse": 18.80534337476845,
+      "r2": 0.024775499333871576
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    eps = 1e-8\n    zw = np.asarray(z, dtype=float)\n    dw = np.asarray(d, dtype=float) - mu\n    n = zw.size\n    weights = np.power(alpha, np.arange(n - 1, -1, -1, dtype=float))\n    num = np.sum(weights * zw)\n    den = math.sqrt(np.sum(np.power(alpha, np.arange(n - 1, -1, -1, dtype=float)) * dw * dw) / np.sum(np.power(alpha, np.arange(n - 1, -1, -1, dtype=float)))) + eps\n    return float(np.clip(num / den, -3.0, 3.0))",
+      "generation": 0,
+      "description": "Exponentially weighted ratio of recent mean innovation to rolling demand deviation scale, thresholded as a bounded momentum signal for order adjustment.",
+      "rmse": 17.88940398880687,
+      "r2": 0.11746119294989776
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.15\n    z_arr = np.asarray(z, dtype=float)\n    d_arr = np.asarray(d, dtype=float)\n    n = len(z_arr)\n    weights = np.power(1.0 - alpha, np.arange(n - 1, -1, -1, dtype=float))\n    dev = d_arr - mu\n    recent_dev = dev[-1]\n    recent_innov = z_arr[-1]\n    lagged_dev = dev[:-1] if n > 1 else np.array([0.0])\n    lagged_weight = weights[:-1] / np.sum(weights[:-1]) if n > 1 else np.array([0.0])\n    mean_lag_dev = float(np.sum(lagged_weight * lagged_dev))\n    mean_sq_lag_dev = float(np.sum(lagged_weight * (lagged_dev ** 2)))\n    cov_proxy = (recent_dev - mean_lag_dev) * (recent_innov - 0.0)\n    var_proxy = mean_sq_lag_dev - (mean_lag_dev ** 2)\n    denom = math.sqrt(var_proxy) + 20.0\n    return float(np.tanh(cov_proxy / denom))",
+      "generation": 0,
+      "description": "Bounded exponentially weighted ratio of recent demand-innovation covariance to variance isolates sign-persistent momentum without duplicating inventory adjustment or existing volatility-normalized features.",
+      "rmse": 19.40040232199433,
+      "r2": -0.037919187615138794
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    dev = np.asarray(d, dtype=float) - mu\n    diff = np.diff(dev)\n    dd = np.diff(diff)\n    weights = np.exp(-0.5 * np.arange(len(dd), 0, -1))\n    weights = weights / np.maximum(np.sum(weights), 1e-12)\n    feat = float(np.dot(dd, weights))\n    return max(-40.0, min(40.0, feat))",
+      "generation": 0,
+      "description": "Exponentially smoothed double-difference of demand deviations captures persistent acceleration or deceleration in the autoregressive demand trend for stock adjustment.",
+      "rmse": 19.167120370842262,
+      "r2": -0.013108148651189033
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    alpha = 0.4\n    sum_w = 0.0\n    sum_wx = 0.0\n    for k in range(1, t):\n        w = (1.0 - alpha) ** (t - 1 - k)\n        sum_w += w\n        sum_wx += w * (d[k] - mu)\n    ewma_recent = (sum_wx / sum_w) if sum_w > 0.0 else 0.0\n    dev_latest = d[-1] - mu\n    dev_lag1 = d[-2] - mu\n    reversal_proxy = (dev_latest - ewma_recent) * (dev_lag1 - ewma_recent)\n    return float(reversal_proxy)",
+      "generation": 0,
+      "description": "\"Smoothed exponentially weighted autocorrelation proxy comparing current latest demand deviation against a longer lagged deviation, detecting reversal versus persistent regime shifts to refine order adjustments.\"",
+      "rmse": 19.11827120799397,
+      "r2": -0.007950731184592774
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    alpha = 0.35\n    numer = 0.0\n    denom = 0.0\n    weight = 1.0\n    for k in range(2, t + 1):\n        dev_k = d[k - 1] - mu\n        dev_km1 = d[k - 2] - mu\n        slope = dev_k - dev_km1\n        numer += weight * slope\n        denom += weight\n        weight *= alpha\n    if denom == 0.0:\n        return 0.0\n    return float(numer / denom)",
+      "generation": 0,
+      "description": "Smoothed exponentially weighted centered moving slope of demand deviations estimates short-run trend acceleration using consecutive changes, damping noise for proactive order adjustment.",
+      "rmse": 17.445415336990237,
+      "r2": 0.16072421100835077
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    if t == 1:\n        return float(abs(z[0]) / max(abs(d[0] - mu), 1e-8))\n    alpha = 0.25\n    weights = np.array([(1.0 - alpha) ** i for i in range(t - 1, -1, -1)])\n    weights /= np.sum(weights)\n    innovations = np.abs(np.array(z[-t:]))\n    lagged_dev = np.abs(np.array([mu] + list(d[:-1]))[-t:])\n    weighted_ratio = np.sum(weights * innovations / np.maximum(lagged_dev, 1e-8))\n    return float(weighted_ratio / np.maximum(np.sum(weights), 1e-8))",
+      "generation": 0,
+      "description": "Smoothed exponentially weighted variance of recent demand innovations relative to their lagged absolute level, capturing volatility bursts for proactive inventory adjustment.",
+      "rmse": 18.53330367267954,
+      "r2": 0.052786778121412636
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.2\n    num = 0.0\n    den = 0.0\n    w = 1.0\n    for k in range(t):\n        dev = d[k] - mu\n        innov = z[k]\n        num += w * dev * innov\n        den += w * abs(dev) + 1e-8\n        w *= (1.0 - alpha)\n    return float(num / den)",
+      "generation": 0,
+      "description": "Exponentially weighted numerator of lagged demand deviation times current innovation, divided by smoothed absolute lagged deviation, measures signed persistence-adjusted shock momentum.",
+      "rmse": 19.100567960313267,
+      "r2": -0.006084899321023185
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    dev = np.asarray(d) - mu\n    weights = np.array([alpha ** (t - 1 - i) for i in range(t)])\n    wsum = float(np.sum(weights))\n    wsum = wsum if wsum > 1e-12 else 1.0\n    sign_dev = np.sign(dev)\n    weighted_sign = float(np.dot(weights, sign_dev))\n    lag_abs = float(np.dot(weights, np.abs(dev)))\n    denom = lag_abs + 1.0\n    feature = weighted_sign / denom\n    return float(max(-1.0, min(1.0, feature)))",
+      "generation": 0,
+      "description": "Smoothed fraction of sign-weighted recent demand deviations among lagged absolute deviations measures persistence direction while dampening noise, yielding bounded order momentum.",
+      "rmse": 17.25976259992136,
+      "r2": 0.1784921764064169
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    latest_dev = d[-1] - mu\n    scale = 0.0\n    weight = 1.0\n    total_weight = 0.0\n    for k in range(1, t):\n        if k < len(z):\n            diff = abs(z[k] - z[k-1])\n        else:\n            diff = 0.0\n        scale += weight * diff\n        total_weight += weight\n        weight *= (1.0 - alpha)\n    if total_weight <= 0.0 or scale <= 1e-12:\n        return 0.0\n    ratio = latest_dev / (scale / total_weight)\n    return float(max(-3.0, min(3.0, ratio)))",
+      "generation": 1,
+      "description": "Exponentially weighted ratio of latest demand deviation to smoothed absolute lagged innovation differences captures bounded shock-normalized momentum for cautious order adjustment.",
+      "rmse": 6.952590404267192,
+      "r2": 0.8666984014945537
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    recent = min(t, 6)\n    devs = np.array(d[-recent:]) - mu\n    weights = np.exp(-0.45 * np.arange(recent - 1, -1, -1))\n    weighted_devs = devs * weights\n    numerator = np.sum(weighted_devs)\n    denominator = np.sqrt(np.mean(devs ** 2) + 1e-6)\n    return float(np.tanh(numerator / (denominator * recent)))",
+      "generation": 1,
+      "description": "Weighted exponentially smoothed demand deviations divided by recent volatility form a normalized reversal-momentum signal bounded by hyperbolic tangent.",
+      "rmse": 8.459484946414749,
+      "r2": 0.8026532803440045
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.25\n    demand_dev = d[-1] - mu\n    smoothed_demand = demand_dev\n    for k in range(1, min(t, 8) + 1):\n        smoothed_demand += (1.0 - alpha) ** k * (d[-k] - mu)\n    smoothed_demand *= alpha\n    if t >= 2:\n        lagged_abs_diff = abs(z[-1] - z[-2])\n        for k in range(2, min(t, 8)):\n            lagged_abs_diff += (1.0 - alpha) ** k * abs(z[-k] - z[-k-1])\n        lagged_abs_diff *= alpha\n    else:\n        lagged_abs_diff = abs(z[-1])\n    denom = lagged_abs_diff + 1.0\n    ratio = smoothed_demand / denom\n    return float(max(-1.0, min(1.0, ratio)))",
+      "generation": 1,
+      "description": "Bounded exponentially weighted ratio of current smoothed demand deviation to smoothed absolute lagged innovation difference, capturing demand movement relative to shock magnitude.",
+      "rmse": 8.807571821730152,
+      "r2": 0.7860784903988943
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.25\n    momentum = 0.0\n    vol_proxy = 0.0\n    weight = 1.0\n    total_weight = 0.0\n    for i in range(t):\n        dev = d[i] - mu\n        weighted_dev = weight * dev\n        momentum += weighted_dev\n        vol_proxy += weight * max(abs(dev), 1.0)\n        total_weight += weight\n        weight *= (1.0 - alpha)\n    if total_weight < 1e-8 or vol_proxy < 1e-8:\n        return 0.0\n    raw = momentum / vol_proxy\n    return float(max(-1.0, min(1.0, raw)))",
+      "generation": 1,
+      "description": "Computes exponentially weighted momentum of demand deviations, then normalizes by capped recent volatility proxy to indicate persistent directional drift.",
+      "rmse": 12.870491685115798,
+      "r2": 0.5431934266394647
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lookback = min(t, 3)\n    recent = d[t - lookback:t]\n    deviations = recent - mu\n    cusum = float(np.sum(deviations))\n    abs_sum = float(np.sum(np.abs(deviations))) + 1.0\n    raw = cusum / abs_sum\n    return float(max(-1.0, min(1.0, raw)))",
+      "generation": 1,
+      "description": "Recent cumulative deviation normalized by capped recent absolute deviations, yielding a bounded momentum signal that detects demand drift without overreacting to noise.",
+      "rmse": 10.428224710980068,
+      "r2": 0.7001094160829413
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lag = 3\n    if t <= lag:\n        delay = d[-1] - mu\n    else:\n        delay = d[-1 - lag] - mu\n    alpha = 0.25\n    weights = np.array([(1.0 - alpha) ** (t - 1 - k) for k in range(t)])\n    abs_innov = np.abs(z)\n    denom = float(np.dot(weights, abs_innov))\n    if denom < 1e-9:\n        return 0.0\n    feature = delay / denom\n    feature = max(-1.0, min(1.0, feature))\n    return float(feature)",
+      "generation": 1,
+      "description": "Smoothed exponentially weighted ratio of demand deviation at a selected lag to mean absolute innovation, capturing delayed persistence response for order adjustment.",
+      "rmse": 13.236003583565342,
+      "r2": 0.5168791061481073
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    d_arr = np.asarray(d, dtype=float)\n    sq_dev = (d_arr - mu) ** 2\n    weights = np.power(0.88, np.arange(t - 1, -1, -1, dtype=float))\n    denom = float(np.sum(weights)) + 1e-12\n    return float(np.sum(sq_dev * weights) / denom)",
+      "generation": 1,
+      "description": "Computes exponentially weighted average of recent squared demand deviations, emphasizing larger shocks and decaying older observations for inertia-adjusted safety-stock reaction.",
+      "rmse": 19.474554375448562,
+      "r2": -0.045868602587915364
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    dev = float(d[-1] - mu)\n    if t == 1:\n        denom = 20.0\n    else:\n        denom = float(np.sum(np.abs(np.asarray(z[:-1], dtype=float)))) + 20.0\n    ratio = dev / denom\n    alpha = 0.25\n    sign_ratio = -ratio\n    return float(sign_ratio * math.exp(-alpha * abs(ratio)))",
+      "generation": 2,
+      "description": "Exponentially weighted negative ratio of latest demand deviation to capped prior absolute innovation sum, capturing rapid post-shock reversal timing for order adjustment.",
+      "rmse": 4.702373384394925,
+      "r2": 0.939021562877803
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    errors = d - mu\n    weights = np.arange(1, t + 1, dtype=float)\n    return float(np.dot(errors, weights) / np.sum(weights))",
+      "generation": 2,
+      "description": "Weighted cumulative sum of past forecast errors, emphasizing recent overreactions and underreactions relative to nominal demand, to capture short-term demand correction.",
+      "rmse": 5.342750073450673,
+      "r2": 0.9212824106304642
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    eps = 1e-6\n    dev = float(d[-1] - mu)\n    if t >= 2:\n        prev_dev = float(d[-2] - mu)\n        smoothed_dev = alpha * prev_dev + (1.0 - alpha) * dev\n    else:\n        smoothed_dev = dev\n    if t >= 3:\n        abs_innov = np.abs(np.asarray(z[-3:], dtype=float))\n        med_abs = float(np.median(abs_innov))\n    else:\n        med_abs = float(np.mean(np.abs(np.asarray(z, dtype=float)))) if t > 0 else eps\n    denom = max(med_abs, eps)\n    raw = smoothed_dev / denom\n    return float(np.tanh(raw * 0.5))",
+      "generation": 2,
+      "description": "Exponentially weighted ratio of latest smoothed demand deviation to capped median absolute innovation, yielding a bounded quantile-normalized drift signal for stock adjustment.",
+      "rmse": 8.045169183775018,
+      "r2": 0.8215105995251499
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.30\n    weighted_innov = 0.0\n    weighted_sq = 0.0\n    weight_total = 0.0\n    power = 1.0\n    for i in range(t):\n        innov = z[i]\n        w = power\n        weighted_innov += w * innov\n        weighted_sq += w * innov * innov\n        weight_total += w\n        power *= (1.0 - alpha)\n    if weight_total == 0.0:\n        return 0.0\n    mean_innov = weighted_innov / weight_total\n    var_innov = max(weighted_sq / weight_total - mean_innov * mean_innov, 1e-12)\n    std_innov = math.sqrt(var_innov)\n    return float(mean_innov / std_innov)",
+      "generation": 3,
+      "description": "Exponentially weighted z-score of cumulative demand innovations relative to their rolling standard deviation, emphasizing persistent trend shifts while normalizing volatility for inventory adjustment.",
+      "rmse": 23.796876934089394,
+      "r2": -0.5616438574007121
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    dev = np.array(d, dtype=float) - mu\n    signs = np.sign(dev)\n    switches = float(np.sum(np.abs(np.diff(signs)) > 0.0))\n    momentum = float(np.sum(dev[-5:])) / max(1, min(5, t))\n    return switches - momentum",
+      "generation": 3,
+      "description": "Track sign-switch count in recent centered demand deviations to detect demand oscillation, then returns cumulative net momentum minus its mean.",
+      "rmse": 6.7331800075393815,
+      "r2": 0.8749791295204847
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lam = 0.35\n    weights = np.array([lam ** (t - 1 - i) for i in range(t)], dtype=np.float64)\n    weights = weights / np.sum(weights)\n    dev = np.array(d) - mu\n    smoothed_dev = float(np.dot(weights, dev))\n    if t >= 2:\n        zm1 = z[-1]\n        zm2 = z[-2]\n    else:\n        zm1 = z[-1]\n        zm2 = 0.0\n    signed_sum = zm1 + zm2\n    cap = max(1.0, float(np.mean(np.abs(z))) if len(z) > 0 else 1.0)\n    bounded_signed_sum = float(np.clip(signed_sum, -cap, cap))\n    denom = abs(bounded_signed_sum) + cap\n    latest_dev = d[-1] - mu\n    feature = (lam * latest_dev + (1 - lam) * smoothed_dev) / denom\n    return float(np.tanh(feature))",
+      "generation": 3,
+      "description": "Exponentially smoothed ratio of latest demand deviation to lagged signed innovation sum, capturing momentum-adjusted bounded reversal pressure for order timing.",
+      "rmse": 7.266800971788,
+      "r2": 0.8543774609162379
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.3\n    beta = 0.7\n    if t == 1:\n        ewma = d[-1] - mu\n    else:\n        ewma = alpha * (d[-1] - mu) + beta * (d[-2] - mu)\n    return float(ewma)",
+      "generation": 3,
+      "description": "Smoothed exponentially weighted average of recent demand deviations above nominal level captures persistent high demand state for proactive order adjustment.",
+      "rmse": 5.340100905475345,
+      "r2": 0.9213604544892807
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    prev_d = float(d[-1] - mu)\n    scale = 20.0 + float(np.mean(np.abs(np.asarray(d[:-1], dtype=float) - mu))) if t > 1 else 20.0\n    ratio = prev_d / max(scale, 1e-8)\n    return float(-math.tanh(0.5 * ratio))",
+      "generation": 4,
+      "description": "Computes exponentially smoothed demand forecast error using recent deviations, then returns its negative damped sign to adjust orders against apparent inertia.",
+      "rmse": 5.8434950486735335,
+      "r2": 0.9058354514214475
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lookback = 3\n    start = max(0, t - lookback)\n    recent = d[start:t]\n    return float((np.sum(recent) - len(recent) * mu) / lookback)",
+      "generation": 4,
+      "description": "Tracking recent cumulative demand surplus relative to nominal by summing demand deviations over the latest three periods, capturing short-term directional pressure while smoothing volatility.",
+      "rmse": 4.692128520958634,
+      "r2": 0.9392869757614112
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    latest_dev = d[-1] - mu\n    if t == 1:\n        denom = abs(d[-1] - d[-1])\n        return float(latest_dev) if denom == 0 else float(latest_dev / max(denom, 1.0))\n    changes = np.abs(np.diff(d))\n    weights = np.array([(1.0 - alpha) ** (t - 2 - i) for i in range(t - 1)])\n    sm_chg = float(np.sum(weights * changes))\n    denom = max(sm_chg, 15.0)\n    return float(latest_dev / denom)",
+      "generation": 4,
+      "description": "Exponentially weighted ratio of latest demand deviation to capped smoothed absolute current demand change captures shock-normalized short-run acceleration for order adjustment.",
+      "rmse": 5.058280153504845,
+      "r2": 0.9294417458669185
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.25\n    weighted_sum = 0.0\n    weight_total = 0.0\n    power = 1.0\n    for i in range(t):\n        dev = d[i] - mu\n        w = power\n        weighted_sum += w * dev\n        weight_total += w\n        power *= (1.0 - alpha)\n    if weight_total == 0.0:\n        return 0.0\n    smoothed_dev = weighted_sum / weight_total\n    scaled = smoothed_dev / 200.0\n    return float(math.tanh(scaled))",
+      "generation": 5,
+      "description": "Trigonometric phase of exponentially weighted past demand deviations, converting oscillation timing and persistent departure angle into one normalized scalar adjustment signal.",
+      "rmse": 10.778020413862405,
+      "r2": 0.6796534349177098
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.85\n    weights = np.power(alpha, np.arange(t - 1, -1, -1))\n    smoothed_abs_innov = np.sum(weights * np.abs(z)) + 1e-6\n    latest_dev = d[-1] - mu\n    return float(latest_dev / smoothed_abs_innov)",
+      "generation": 5,
+      "description": "Exponentially weighted ratio of latest demand deviation to exponentially weighted absolute innovation sum captures time-discounted shock intensity for cautious order adjustment.",
+      "rmse": 5.53712162323284,
+      "r2": 0.9154506654477124
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lookback = min(3, t)\n    alpha = 0.6\n    weighted_z = 0.0\n    total_w = 0.0\n    power = 1.0\n    for i in range(t - 1, t - lookback - 1, -1):\n        w = power\n        weighted_z += w * (z[i] if i < len(z) else 0.0)\n        total_w += w\n        power *= (1.0 - alpha)\n    return float(weighted_z / max(total_w, 1e-12))",
+      "generation": 5,
+      "description": "Recent demand shock persistence implied by fitting an exponentially smoothed innovation to observed demand history over the last three periods.",
+      "rmse": 15.290881613479192,
+      "r2": 0.3552265891429115
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    demand_dev = d[-1] - mu\n    if t == 1:\n        return 0.5 * demand_dev / (abs(z[0]) + 1.0)\n    alpha = 0.35\n    power = 2.0\n    smoothed = 0.0\n    for k in range(1, t):\n        lag = t - k\n        weight = (1.0 - alpha) ** lag\n        if k == 1:\n            diff = abs(z[-1] - z[-2]) if len(z) >= 2 else 0.0\n        else:\n            if k >= 2 and len(z) > k + 1:\n                diff = abs((z[-k] - z[-k-1]) - (z[-k-1] - z[-k-2]))\n            else:\n                diff = 0.0\n        smoothed += weight * (diff ** power)\n    smoothed = (smoothed / max(1.0, float(t))) ** (1.0 / power)\n    denom = smoothed + 1.0\n    return float(demand_dev / denom)",
+      "generation": 5,
+      "description": "Exponentially weighted ratio of latest demand deviation to smoothed absolute second difference of demand innovations captures acceleration-adjusted shock momentum for ordering.",
+      "rmse": 9.917147671184225,
+      "r2": 0.7287837990858927
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    if t == 1:\n        return float(z[0] / max(abs(z[0]) + 1.0, 1.0))\n    recent_innov = z[-1]\n    prior_demand_dev = d[-2] - mu\n    prior_innov = z[-2]\n    signed_temp = recent_innov * abs(prior_innov)\n    adjustment = (prior_demand_dev - prior_innov) / max(abs(prior_demand_dev) + abs(prior_innov) + 1.0, 1.0)\n    momentum = 0.0\n    for i in range(max(0, t - 3), t - 1):\n        momentum += z[i] / (abs(z[i]) + 1.0)\n    feature = signed_temp * adjustment + math.tanh(momentum)\n    return float(max(min(feature, 20.0), -20.0))",
+      "generation": 6,
+      "description": "Forecast-error persistence as a one-step lagged innovation dampened by an adaptive trend estimate, indicating unmet immediate demand pressure.",
+      "rmse": 19.00688794344225,
+      "r2": 0.0037597212881870234
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.40\n    smoothed_error = 0.0\n    weight_total = 0.0\n    power = 1.0\n    max_recent_abs_innov = 1e-12\n    for i in range(t):\n        forecast = mu if i == 0 else d[i-1]\n        error = d[i] - forecast\n        w = power\n        smoothed_error += w * abs(error)\n        weight_total += w\n        max_recent_abs_innov = max(max_recent_abs_innov, abs(z[i]))\n        power *= (1.0 - alpha)\n    if weight_total == 0.0:\n        return 0.0\n    smoothed_error /= weight_total\n    return float(smoothed_error / max_recent_abs_innov)",
+      "generation": 6,
+      "description": "Exponentially smoothed cumulative one-step demand forecast absolute error scaled by maximum recent absolute innovation, capturing persistent shock magnitude for inventory adjustment.",
+      "rmse": 19.115297095779585,
+      "r2": -0.007637154148568692
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    weights = np.array([alpha ** (t - 1 - i) for i in range(t)], dtype=float)\n    weights = weights / np.sum(weights)\n    devs = np.array(d) - mu\n    return float(np.sum(weights * devs))",
+      "generation": 7,
+      "description": "Backward integrated demand deviation using exponentially decaying weighted sum of recent history, capturing persistent directional shift for inventory replenishment.",
+      "rmse": 0.9235563655140736,
+      "r2": 0.9976478290611492
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.3\n    weighted_sum = 0.0\n    weight_total = 0.0\n    power = 1.0\n    for i in range(1, t):\n        diff = d[i] - d[i - 1]\n        if diff < 0.0:\n            penalty = 2.0\n        else:\n            penalty = 1.0\n        w = power\n        weighted_sum += w * penalty * diff\n        weight_total += w\n        power *= (1.0 - alpha)\n    if weight_total == 0.0:\n        return 0.0\n    return float(weighted_sum / weight_total)",
+      "generation": 7,
+      "description": "Exponential weighted moving average of lag-one demand changes, doubling the penalty weight for negative moves to capture asymmetric autoregressive momentum.",
+      "rmse": 14.520007707988736,
+      "r2": 0.4185990168914998
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    innovations = np.asarray(z, dtype=float)\n    demands = np.asarray(d, dtype=float)\n    if innovations.size == 0 or demands.size == 0:\n        return 0.0\n    weights = np.exp(-0.25 * np.arange(innovations.size - 1, -1, -1))\n    denom = np.sum(np.abs(innovations)) + 1.0\n    forecast_adj = float(np.sum(weights * innovations) / denom)\n    baseline = mu + forecast_adj\n    return float(demands[-1] - baseline)",
+      "generation": 8,
+      "description": "Relative deviation of latest demand from normalized exponential innovation-forecast baseline, capturing autoregressive correction momentum without reusing inventory.",
+      "rmse": 2.2326611361483284,
+      "r2": 0.9862536406325607
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.3\n    devs = np.array(d, dtype=float) - mu\n    weighted = 0.0\n    decay = 1.0\n    for i in range(len(devs) - 1, -1, -1):\n        weighted += decay * devs[i]\n        decay *= alpha\n    denom = 20.0 * (1.0 - alpha ** len(devs)) / (1.0 - alpha) if alpha != 1.0 else len(devs)\n    if denom <= 0.0:\n        return 0.0\n    feature = weighted / denom\n    return float(max(-1.0, min(1.0, feature)))",
+      "generation": 8,
+      "description": "Backward exponentially weighted demand deviations over all observed lags, re-scaled by a decay-sum and clipped to [-1, 1].",
+      "rmse": 6.27646061192703,
+      "r2": 0.8913645210364197
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.45\n    ewma = d[0]\n    for i in range(1, len(d)):\n        ewma = alpha * d[i] + (1.0 - alpha) * ewma\n    if len(d) >= 2:\n        trailing = float(np.mean(d[:-1]))\n    else:\n        trailing = mu\n    diff = ewma - trailing\n    scale = 20.0 * (1.0 - alpha ** len(d)) / (1.0 - alpha) if alpha != 1.0 else float(len(d))\n    if scale <= 0.0:\n        return 0.0\n    feature = diff / scale\n    return float(max(-1.0, min(1.0, feature)))",
+      "generation": 10,
+      "description": "Smoothed relative deviation between exponentially weighted demand and trailing mean, normalized by innovation scale, quantifies persistent demand pressure above or below nominal.",
+      "rmse": 11.895666698160975,
+      "r2": 0.6097709087457949
+    }
+  ],
+  "invalid_features": [],
+  "subsets": {
+    "all": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    weights = np.array([alpha ** (t - 1 - i) for i in range(t)], dtype=float)\n    weights = weights / np.sum(weights)\n    devs = np.array(d) - mu\n    return float(np.sum(weights * devs))",
+      "generation": 7,
+      "description": "Backward integrated demand deviation using exponentially decaying weighted sum of recent history, capturing persistent directional shift for inventory replenishment.",
+      "rmse": 0.9235563655140736,
+      "r2": 0.9976478290611492,
+      "count": 48,
+      "archived": 48
+    },
+    "last_generation": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    weights = np.array([alpha ** (t - 1 - i) for i in range(t)], dtype=float)\n    weights = weights / np.sum(weights)\n    devs = np.array(d) - mu\n    return float(np.sum(weights * devs))",
+      "generation": 7,
+      "description": "Backward integrated demand deviation using exponentially decaying weighted sum of recent history, capturing persistent directional shift for inventory replenishment.",
+      "rmse": 0.9235563655140736,
+      "r2": 0.9976478290611492,
+      "count": 11,
+      "archived": 11
+    },
+    "selected": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    innovations = np.asarray(z, dtype=float)\n    demands = np.asarray(d, dtype=float)\n    if innovations.size == 0 or demands.size == 0:\n        return 0.0\n    weights = np.exp(-0.25 * np.arange(innovations.size - 1, -1, -1))\n    denom = np.sum(np.abs(innovations)) + 1.0\n    forecast_adj = float(np.sum(weights * innovations) / denom)\n    baseline = mu + forecast_adj\n    return float(demands[-1] - baseline)",
+      "generation": 8,
+      "description": "Relative deviation of latest demand from normalized exponential innovation-forecast baseline, capturing autoregressive correction momentum without reusing inventory.",
+      "rmse": 2.2326611361483284,
+      "r2": 0.9862536406325607,
+      "count": 1,
+      "archived": 1
+    }
+  },
+  "reported_metrics": {
+    "all": {
+      "rmse": "0.923556",
+      "r2": "0.997648"
+    },
+    "last_generation": {
+      "rmse": "0.923556",
+      "r2": "0.997648"
+    },
+    "selected": {
+      "rmse": "2.232661",
+      "r2": "0.986254"
+    }
+  },
+  "horizon": 10,
+  "alpha": 0.75,
+  "method": "Inventory + a0.75_GenSO-z",
+  "run_id": 1,
+  "fitting_paths": 50,
+  "test_paths": 1000,
+  "periods": [
+    2,
+    10
+  ],
+  "source_summary": "t10_a0.75_GenSO-z_1.json",
+  "source_evolution": "t10_a0.75_GenSO-z_\u6f14\u5316_1.zip"
+}

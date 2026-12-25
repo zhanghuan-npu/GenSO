@@ -1,0 +1,101 @@
+{
+  "inventory_coefficient": -1,
+  "prompt": "[Task]: Design exactly one candidate basis function for the generalized decision rule in the multistage stochastic optimization problem below. The function should map the available uncertain input to a single scalar feature that captures meaningful problem structure and may improve the decision rule. First, describe the new basis function's mathematical meaning and main steps in exactly 20 words and one sentence. Enclose that description in a single pair of braces. Then, in the same response, provide the basis function as executable Python code using the specified interface. The problem is formally described as follows:\n A single product is managed for T=10 periods. The nominal demand level is mu=200. Demand has an unknown autoregressive structure. The zero-mean innovations Z_t are independent across periods and take values in [-20, 20]. In period t=0,...,T-1, H_t=(Z_0,...,Z_{t-1},D_0,...,D_{t-1}) is the observed history. Order q_t in [0,260] before observing D_t and Z_t. Delivery is immediate, unmet demand carries forward, and X_t is the opening net inventory. The cost and inventory transition are\nX_0=0, X_{t+1}=X_t+q_t-D_t.\nC_t(q,x')=0.1*q+0.02*[x']^+ + b_t*[-x']^+, where [u]^+=max(u,0), b_t=0.4 before the last period and b_{T-1}=4.0.\n\nDynamic program:\nV_T(x,H_T)=0.\nV_t(x,H_t)=min_{0<=q<=260} E[C_t(q,x+q-D_t)+V_{t+1}(x+q-D_t,H_{t+1}) | H_t].\n\nPolicy: u_{it}=a_t+sum_k w_{tk} f_k(t,z_i[:t],d_i[:t],mu)-X_{it}. Execute q=clip(u,0,260) with actual opening inventory. Let R=u+X (desired pre-demand stock). The fitting LP uses opening inventory bounds L<=X<=H starting at L=H=0. For each path and period impose U>=max(0,R-L), L_next<=min(R,L+260)-D, H_next>=max(R,H)-D. Fit all free coefficients jointly by minimizing mean total upper cost over 50 paths, summing 0.1 U + 0.02 [H_next]^+ + b_t [-L_next]^+ across periods. Select by actual cost on 50 independent validation paths.\nDesign an order adjustment feature. The rule already subtracts opening net inventory with fixed coefficient -1. Do not encode inventory again. Infer demand dynamics using only the paired examples below. Return one scalar feature, zero at t=0. The intercept handles the initial period.\nFive paired fitting paths:\nPath 1: d=[191.13179951, 202.52549564, 183.48262475, 200.55622413, 196.82324051, 201.06377708, 205.17671327, 202.13366906, 214.43966479, 207.5425661], z=[-8.86820049, 11.39369613, -19.04287089, 17.07359938, -3.73298362, 4.24053657, 4.11293619, -3.04304421, 12.30599573, -6.89709869]\nPath 2: d=[199.80161575, 200.62246265, 197.27184412, 206.1973073, 213.9647669, 222.63158974, 215.24346163, 203.367635, 195.97080346, 206.49729113], z=[-0.19838425, 0.8208469, -3.35061853, 8.92546317, 7.7674596, 8.66682285, -7.38812812, -11.87582663, -7.39683154, 10.52648766]\nPath 3: d=[180.78678937, 188.94518042, 203.66007974, 204.56236206, 190.82925397, 182.3940975, 194.5686001, 203.92013901, 201.9644038, 199.05755655], z=[-19.21321063, 8.15839105, 14.71489933, 0.90228232, -13.73310809, -8.43515647, 12.1745026, 9.35153891, -1.95573521, -2.90684725]\nPath 4: d=[181.29586226, 193.86849386, 184.39250277, 197.61693045, 206.79316908, 192.66882222, 199.57530814, 211.42922295, 211.54211324, 196.84892235], z=[-18.70413774, 12.5726316, -9.47599109, 13.22442767, 9.17623864, -14.12434687, 6.90648592, 11.85391481, 0.1128903, -14.69319089]\nPath 5: d=[207.33578741, 196.30559785, 194.07070303, 199.41747396, 189.54232343, 192.48478244, 176.959861, 180.6816351, 195.94048484, 194.43391435], z=[7.33578741, -11.03018956, -2.23489482, 5.34677093, -9.87515053, 2.94245901, -15.52492144, 3.7217741, 15.25884974, -1.50657048] The recourse decisions made by the decision rule must maintain non-anticipativity, meaning they can only use information that is available at the time the decision is made. If no uncertainty has been observed at that stage, the decision is here-and-now and the function should return 0.0.\n \n[Function I/O]: You should implement a Python function in the format of: \ndef get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float: \nThe function should accept 4 inputs: 't', 'z', 'd', 'mu', and should return 1 output: 'feature'.\nt is zero-based. z and d contain exactly the t paired innovations and demands observed before this order. Neither array includes the current or future period. mu is the nominal demand level. Return a finite scalar computed only from these inputs. At t=0, z and d are empty. NumPy (np) and math are available.\nExample Code:\n def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    return float(d[-1] - mu) if t else 0.0\n\n[Requirements]: Follow these requirements strictly:\n- Generate deterministic code: do not use random values, random seeds, or other external state.\n- Do not use direct or indirect recursion, and do not define or call auxiliary user-defined functions.\n- The only permitted libraries are NumPy and math. Do not import or use any other package unless it is explicitly authorized. Apart from the generated basis function itself, call functions only from NumPy or math; use Python operators and indexing for all other logic.\n- Import NumPy only as `import numpy as np` and math only as `import math`. Qualify every NumPy function or constant with `np.` and every math function or constant with `math.`; do not use `from ... import ...` or alternative aliases.\n- Use only the supplied arguments and respect all stated information-availability restrictions. Do not read files, access the network, launch processes, inspect the runtime environment, or use `eval` or `exec`.\n- Do not rely on global variables other than the explicitly permitted library namespaces. Any value not received through the function arguments must be defined locally inside the generated function before use.\n- Keep the function finite and well-defined over the full input support. Protect division, logarithms, roots, and other domain-sensitive operations, and avoid numerical overflow or unstable scaling.\n- Preserve the specified function name, signature, and scalar return format. Do not mutate the inputs or rely on mutable global state.\n- Follow the output format specified by the current task. Do not include Markdown fences, explanations, examples, or any unrequested text.\nReturn exactly two parts in this order:\n1. One single-line, exactly 20-word English sentence describing the feature's mathematical meaning and main steps, enclosed in one pair of braces: `{description}`.\n2. The complete executable Python function code immediately after the description, without a label or Markdown fence.\n",
+  "model": "deepseek-v4-pro",
+  "horizon": 10,
+  "alpha": 1.0,
+  "method": "Inventory + a1.00_GenSO-z",
+  "run_id": 4,
+  "evolution_seed": 2027,
+  "population_size": 20,
+  "generations": 10,
+  "paths": 1000,
+  "feature_inputs": [
+    "t",
+    "z",
+    "d",
+    "mu"
+  ],
+  "order_fit": "inventory_truncated_lp",
+  "mean": 216.18996917795795,
+  "std": 78.84436505615281,
+  "validation": 203.6638139988472,
+  "individual": {
+    "H": 2,
+    "descriptions": [
+      "Exponential decay damped sum of squared past innovations is divided by smoothed absolute demand deviation to capture amplified volatility response.",
+      "Recency-weighted cumulative innovation momentum divided by an exponentially smoothed absolute innovation scale, capturing signed directional persistence in recent demand shocks."
+    ],
+    "basis_codes": [
+      "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    innovations = np.asarray(z, dtype=float)\n    decay = np.exp(-np.arange(t, 0, -1, dtype=float) / float(t))\n    weighted_sq = np.sum(decay * innovations * innovations)\n    demands = np.asarray(d, dtype=float)\n    deviation = np.abs(demands - mu)\n    denom = np.sum(deviation * decay) + 1.0\n    return float(weighted_sq / denom)",
+      "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 1:\n        return 0.0\n    z = np.asarray(z, dtype=float)\n    ratio = 0.999 ** np.arange(t - 1, -1, -1, dtype=float)\n    numerator = np.sum(ratio * z)\n    denominator = np.sum(ratio * np.abs(z)) + 1.0\n    return float(numerator / denominator)"
+    ],
+    "y_coef": [
+      [
+        214.311340967496,
+        0.0,
+        0.0
+      ],
+      [
+        220.00385500617244,
+        -0.6242533956821984,
+        10.147036070863205
+      ],
+      [
+        226.07956037789964,
+        -0.5979694960846039,
+        16.320013189524865
+      ],
+      [
+        225.4623776359582,
+        -0.4461248868278077,
+        33.7123132335005
+      ],
+      [
+        217.64948745205442,
+        -0.008230102984655862,
+        26.48738493649761
+      ],
+      [
+        220.97743146581405,
+        0.00533373165865231,
+        42.719168783507584
+      ],
+      [
+        220.7875106123008,
+        -0.08275536715579644,
+        59.35327212535674
+      ],
+      [
+        227.11649016080293,
+        -0.7821458045830536,
+        73.10999880715285
+      ],
+      [
+        226.53667986500238,
+        -0.430098184473254,
+        76.58506785024875
+      ],
+      [
+        219.02148750971637,
+        -0.09961979620048615,
+        95.42856444168564
+      ]
+    ],
+    "objective": 203.6638139988472
+  },
+  "center": {
+    "status": "evaluated",
+    "features": [
+      {
+        "generation": 0,
+        "description": "Smoothed difference between the latest observed demand and nominal level, reflecting recent demand level shock after observing at least one demand.",
+        "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    return float(d[-1] - mu) if t else 0.0",
+        "direct_rmse": 200.0,
+        "affine_rmse": 3.673627343437245e-14,
+        "seed": false
+      }
+    ],
+    "distinct_features": 37
+  }
+}

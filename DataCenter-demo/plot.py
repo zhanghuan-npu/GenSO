@@ -43,7 +43,7 @@ demand_points = pd.DataFrame({
             -77.0369, -80.1918, -75.1652, -84.3880, -112.0740]
 })
 
-d_hat_path = r"C:\Users\15636\PycharmProjects\DataCenter-demo\data\processed\d_hat.npy"
+d_hat_path = os.path.join(os.path.dirname(__file__), "data", "processed", "d_hat.npy")
 d_hat = np.load(d_hat_path)
 
 J = len(demand_points)

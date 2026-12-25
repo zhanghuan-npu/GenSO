@@ -1,0 +1,75 @@
+{
+  "inventory_coefficient": -1,
+  "prompt": "[Task]: Design exactly one candidate basis function for the generalized decision rule in the multistage stochastic optimization problem below. The function should map the available uncertain input to a single scalar feature that captures meaningful problem structure and may improve the decision rule. First, describe the new basis function's mathematical meaning and main steps in exactly 20 words and one sentence. Enclose that description in a single pair of braces. Then, in the same response, provide the basis function as executable Python code using the specified interface. The problem is formally described as follows:\n A single product is managed for T=5 periods. The nominal demand level is mu=200. Demand has an unknown autoregressive structure. In period t=0,...,T-1, H_t=(D_0,...,D_{t-1}) is the observed demand history. Order q_t in [0,260] before observing D_t. Delivery is immediate, unmet demand carries forward, and X_t is the opening net inventory. The cost and inventory transition are\nX_0=0, X_{t+1}=X_t+q_t-D_t.\nC_t(q,x')=0.1*q+0.02*[x']^+ + b_t*[-x']^+, where [u]^+=max(u,0), b_t=0.4 before the last period and b_{T-1}=4.0.\n\nDynamic program:\nV_T(x,H_T)=0.\nV_t(x,H_t)=min_{0<=q<=260} E[C_t(q,x+q-D_t)+V_{t+1}(x+q-D_t,H_{t+1}) | H_t].\n\nPolicy: u_{it}=a_t+sum_k w_{tk} f_k(t,d_i[:t],mu)-X_{it}. Execute q=clip(u,0,260) with actual opening inventory. Let R=u+X (desired pre-demand stock). The fitting LP uses opening inventory bounds L<=X<=H starting at L=H=0. For each path and period impose U>=max(0,R-L), L_next<=min(R,L+260)-D, H_next>=max(R,H)-D. Fit all free coefficients jointly by minimizing mean total upper cost over 50 paths, summing 0.1 U + 0.02 [H_next]^+ + b_t [-L_next]^+ across periods. Select by actual cost on 50 independent validation paths.\nDesign an order adjustment feature. The rule already subtracts opening net inventory with fixed coefficient -1. Do not encode inventory again. Infer demand dynamics using only the demand histories below. Return one scalar feature, zero at t=0. The intercept handles the initial period.\nFive fitting demand paths:\nPath 1: d=[183.60070178, 212.18959678, 225.33309796, 201.03399571, 212.65493732]\nPath 2: d=[219.2985187, 180.64702605, 165.03559292, 210.74306306, 172.97112047]\nPath 3: d=[160.49620567, 208.845494, 203.21070579, 241.21475797, 223.01499341]\nPath 4: d=[171.30951173, 150.4283103, 117.9363345, 148.90729924, 153.96554593]\nPath 5: d=[178.87118737, 158.34817469, 143.03268637, 139.00733122, 149.56370559] The recourse decisions made by the decision rule must maintain non-anticipativity, meaning they can only use information that is available at the time the decision is made. If no uncertainty has been observed at that stage, the decision is here-and-now and the function should return 0.0.\n \n[Function I/O]: You should implement a Python function in the format of: \ndef get_feature(t: int, d: np.ndarray, mu: float) -> float: \nThe function should accept 3 inputs: 't', 'd', 'mu', and should return 1 output: 'feature'.\nt is zero-based. d contains exactly the t demands observed before this order and is empty at t=0. mu is the nominal demand level. Return a finite scalar computed only from these inputs. NumPy (np) and math are available.\nExample Code:\n def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    return float(d[-1] - mu) if t else 0.0\n\n[Requirements]: Follow these requirements strictly:\n- Generate deterministic code: do not use random values, random seeds, or other external state.\n- Do not use direct or indirect recursion, and do not define or call auxiliary user-defined functions.\n- The only permitted libraries are NumPy and math. Do not import or use any other package unless it is explicitly authorized. Apart from the generated basis function itself, call functions only from NumPy or math; use Python operators and indexing for all other logic.\n- Import NumPy only as `import numpy as np` and math only as `import math`. Qualify every NumPy function or constant with `np.` and every math function or constant with `math.`; do not use `from ... import ...` or alternative aliases.\n- Use only the supplied arguments and respect all stated information-availability restrictions. Do not read files, access the network, launch processes, inspect the runtime environment, or use `eval` or `exec`.\n- Do not rely on global variables other than the explicitly permitted library namespaces. Any value not received through the function arguments must be defined locally inside the generated function before use.\n- Keep the function finite and well-defined over the full input support. Protect division, logarithms, roots, and other domain-sensitive operations, and avoid numerical overflow or unstable scaling.\n- Preserve the specified function name, signature, and scalar return format. Do not mutate the inputs or rely on mutable global state.\n- Follow the output format specified by the current task. Do not include Markdown fences, explanations, examples, or any unrequested text.\nReturn exactly two parts in this order:\n1. One single-line, exactly 20-word English sentence describing the feature's mathematical meaning and main steps, enclosed in one pair of braces: `{description}`.\n2. The complete executable Python function code immediately after the description, without a label or Markdown fence.\n",
+  "model": "deepseek-v4-pro",
+  "horizon": 5,
+  "alpha": 0.75,
+  "method": "Inventory + a0.75_GenSO-d",
+  "run_id": 5,
+  "evolution_seed": 2028,
+  "population_size": 20,
+  "generations": 10,
+  "paths": 1000,
+  "feature_inputs": [
+    "t",
+    "d",
+    "mu"
+  ],
+  "order_fit": "inventory_truncated_lp",
+  "mean": 113.60031134239303,
+  "std": 41.18017212120853,
+  "validation": 106.90389641794044,
+  "individual": {
+    "H": 2,
+    "descriptions": [
+      "Compute the difference between the most recent demand and the average of all prior observed demands, normalizing by the nominal level to capture recent deviation persistence.",
+      "Exponentially weighted sum of demand deviations from nominal, using a decaying memory parameter to emphasize recent observations and infer short-term demand level shifts."
+    ],
+    "basis_codes": [
+      "def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    if t == 1:\n        return float((d[0] - mu) / mu) if mu != 0.0 else 0.0\n    prior_mean = float(np.mean(d[:-1]))\n    recent_dev = float(d[-1] - prior_mean)\n    return float(recent_dev / mu) if mu != 0.0 else 0.0",
+      "def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.45\n    weights = np.array([alpha ** (t - 1 - i) for i in range(t)])\n    deviations = np.array(d) - mu\n    return float(np.dot(weights, deviations) / np.sum(weights))"
+    ],
+    "y_coef": [
+      [
+        260.0,
+        0.0,
+        0.0
+      ],
+      [
+        259.03976928419354,
+        127.06190920200397,
+        0.6353095460100202
+      ],
+      [
+        252.83788740884975,
+        -58.40043645067817,
+        1.6216739691281654
+      ],
+      [
+        247.73006690382024,
+        -61.994674170417845,
+        1.570946298353531
+      ],
+      [
+        236.37258224685,
+        43.75774834570741,
+        0.9616187492908771
+      ]
+    ],
+    "objective": 106.90389641794044
+  },
+  "center": {
+    "status": "evaluated",
+    "features": [
+      {
+        "generation": 4,
+        "description": "Feature captures cumulative excess demand over nominal using an exponentially fading two-sided average of past deviations to detect persistent demand imbalances.",
+        "code": "def get_feature(t: int, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    alpha = 0.35\n    history = np.asarray(d[:t], dtype=float)\n    deviations = history - mu\n    weights = np.array([alpha ** (t - 1 - i) for i in range(t)], dtype=float)\n    numerator = float(np.sum(weights * deviations))\n    denominator = float(np.sum(weights))\n    if denominator <= 0.0:\n        return 0.0\n    smoothed = numerator / denominator\n    cumulative = float(np.sum(np.sign(deviations) * np.abs(deviations) ** 0.7)) / max(float(t), 1.0)\n    return float(smoothed + 0.25 * cumulative)",
+        "direct_rmse": 200.1891502315036,
+        "affine_rmse": 1.8189786823153788,
+        "seed": false
+      }
+    ],
+    "distinct_features": 38
+  }
+}

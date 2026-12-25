@@ -1,0 +1,981 @@
+{
+  "H": 6,
+  "descriptions": [
+    "Combines weighted temporal demand acceleration, inter-location interference by assignment cost ratio, and normalized backlog pressure into one non-linear composite scalar for allocation.",
+    "Combines cumulative demand skewness, normalized backlog urgency, and center-to-other proximity loading into a nonlinear composite feature for period-specific allocation pressure.",
+    "Combines Fourier-smoothed demand history, volatility-weighted proximity load, and critical-ratio backlog pressure into an allocation-history-sensitive scalar for period t.",
+    "Computes horizon-scaled exponential pressure from cumulative demand, nearest assignment-cost proximity, and curvature of historical load, using arcsinh stabilization and zero cold-start fallback.",
+    "Forms an arcsinh-normalized ratio of second-order demand curvature to assignment-cost-scaled cumulative load, squared to amplify late-horizon backpressure signals.",
+    "Computes a horizon-aware nonlinear blend of exponentially weighted rolling inter-demand covariance and assignment-cost-scaled cumulative pressure, stabilized by arcsinh and zero cold-start fallback."
+  ],
+  "basis_codes": [
+    "def get_feature(i, j, t, ca, T, D_s):\n    J = D_s.shape[0]\n    if t < 1:\n        return 0.0\n    d = D_s[:, -1]\n    if t < 2 or J < 2:\n        return float(d[j] * math.exp(-ca[i, j]))\n    prev = D_s[:, -2]\n    accel = d[j] - 2.0 * prev[j] + (D_s[j, -3] if t >= 3 else prev[j])\n    wa = np.mean(d)\n    wv = float(np.std(d)) if J > 1 else 0.0\n    vol_ratio = 1.0 + math.log1p(wv + 1e-8)\n    interference = 0.0\n    for k in range(J):\n        if k != j:\n            denom = 1.0 + ca[i, j] / (1.0 + ca[i, k])\n            interference += float(D_s[k, -1]) / denom\n    interference /= max(1.0, float(J - 1))\n    past = np.sum(D_s, axis=1)\n    backlog_pressure = float(np.mean(past) + d[j]) / (1.0 + float(np.mean(past) + d[j] + 1e-8))\n    prox = math.exp(-ca[i, j] / (1.0 + float(np.mean(ca[i, :])) + 1e-8))\n    return float(accel * vol_ratio + interference * prox + backlog_pressure / (1.0 + math.sqrt(wa + 1e-8)))",
+    "def get_feature(i, j, t, ca, T, D_s):\n    import numpy as np\n    import math\n    J = D_s.shape[0]\n    past = D_s[j]\n    n = past.shape[0]\n    if n < 2:\n        std = 0.0\n        skew = 0.0\n        avg = float(D_s[j, -1])\n        lag = avg\n    else:\n        avg = float(np.mean(past))\n        std = float(np.std(past))\n        centered = past - avg\n        denom = float(np.sum(centered ** 2))\n        if denom > 1e-12:\n            skew = float(np.sum(centered ** 3) / (n * (denom / n) ** 1.5 + 1e-12))\n        else:\n            skew = 0.0\n        lag = float(past[-1])\n    cum_out = float(np.sum(D_s[:, -1]) - past[-1])\n    if n >= 2:\n        prev_cum = float(np.sum(D_s[:, -2]) - past[-2])\n        load_response = max(0.0, past[-1] - past[-2])\n    else:\n        prev_cum = 0.0\n        load_response = 0.0\n    urgency = (lag + load_response) / (1.0 + abs(avg) + 0.1 * std)\n    proximity = 0.0\n    for k in range(J):\n        if k != j:\n            dist_effect = 1.0 / (1.0 + ca[i, k] + 1e-8)\n            proximity += dist_effect * D_s[k, -1]\n    proximity = math.tanh(proximity / (1.0 + cum_out + 1e-8))\n    nonlinear = math.exp(-0.5 * (urgency - 1.0) ** 2 / (1.0 + std ** 2))\n    feature = (skew + urgency) * (0.5 + proximity) + nonlinear + math.log1p(load_response)\n    return float(feature)",
+    "def get_feature(i, j, t, ca, T, D_s):\n    import numpy as np\n    import math\n    past = D_s[j, :]\n    k = past.size\n    weights = np.exp(-np.arange(k)[::-1] / max(2.0, float(k)))\n    rolling = np.sum(past * weights) / max(1e-9, np.sum(weights))\n    if k >= 2:\n        vol = np.sqrt(max(1e-12, np.sum((past - rolling) ** 2) / k))\n    else:\n        vol = 0.0\n    fourier = 0.0\n    for m in range(1, 4):\n        freqs = np.arange(k) * (2.0 * math.pi * m / max(2.0, float(k)))\n        fourier += (np.sum(past * np.cos(freqs)) + np.sum(past * np.sin(freqs))) / max(1e-9, float(k))\n    prox = 0.0\n    for jj in range(D_s.shape[0]):\n        if jj != j:\n            prox += D_s[jj, -1] / max(1e-9, 1.0 + ca[i, jj])\n    backlog_pressure = (np.sum(D_s, axis=0)[-1] - rolling) * (1.0 / 5.0)\n    scale = 1.0 / max(1.0, float(k))\n    return float(scale * (rolling + 0.5 * vol + 0.25 * fourier + 0.1 * prox + 0.15 * backlog_pressure))",
+    "def get_feature(i, j, t, ca, T, D_s):\n    import numpy as np\n    import math\n\n    if t < 1 or t >= T:\n        return 0.0\n\n    J = D_s.shape[0]\n    if J == 0:\n        return 0.0\n\n    ca_row = np.asarray(ca[i], dtype=float)\n    prox = 0.0\n    if ca_row.size > 1:\n        sorted_costs = np.sort(ca_row)\n        prox = sorted_costs[1] - sorted_costs[0]\n    else:\n        prox = float(ca_row[0]) if ca_row.size == 1 else 0.0\n    prox = max(0.0, float(prox))\n\n    history = np.asarray(D_s[:, -1], dtype=float)\n    if t >= 2 and D_s.shape[1] >= 2:\n        prev = np.asarray(D_s[:, -2], dtype=float)\n        curvature = float(np.sum(np.abs(history - prev)))\n    else:\n        curvature = 0.0\n\n    cumulative = float(np.sum(history))\n    horizon_scale = float(t) / float(T)\n\n    co = 5.0\n    cl = 1.0\n    critical_ratio = cl / max(co, 1e-9)\n\n    pressure = cumulative + 0.5 * curvature + critical_ratio * prox\n    if pressure <= 0.0:\n        return 0.0\n\n    scaled = horizon_scale * pressure\n    return float(math.log(max(0.0, scaled) + math.sqrt(max(0.0, scaled) * max(0.0, scaled) + 1.0)))",
+    "def get_feature(i, j, t, ca, T, D_s):\n    import numpy as np\n    import math\n\n    J = D_s.shape[0]\n    hist = D_s[j, :]\n\n    if t < 2:\n        cur = float(hist[-1]) if hist.size else 0.0\n        d2 = cur\n    else:\n        cur = float(hist[-1])\n        prev = float(hist[-2])\n        if t >= 3:\n            prev2 = float(hist[-3])\n            d2 = cur - 2.0 * prev + prev2\n        else:\n            d2 = cur - prev\n\n    cum = float(np.sum(hist))\n    ca_col = ca[:, j]\n    min_ca = float(np.maximum(np.min(ca_col), 1e-6))\n    scale = min_ca * (cum + 1.0)\n\n    if scale == 0.0 or not math.isfinite(scale):\n        return 0.0\n\n    raw = float(d2) / scale\n\n    # Stable asinh replacement: asinh(x) = log(x + sqrt(x^2 + 1))\n    sign = 1.0 if raw >= 0.0 else -1.0\n    abs_raw = abs(raw)\n    sqrt_term = math.sqrt(abs_raw * abs_raw + 1.0)\n    log_arg = abs_raw + sqrt_term\n    if log_arg <= 0.0 or not math.isfinite(log_arg):\n        return 0.0\n    val = sign * math.log(log_arg)\n\n    feature = val * val\n    if not math.isfinite(feature) or feature > 1e12:\n        feature = 1e12\n    if feature < 0.0:\n        feature = 0.0\n\n    return float(feature)",
+    "def get_feature(i, j, t, ca, T, D_s):\n    import numpy as np\n    import math\n    J = D_s.shape[0]\n    if t <= 0 or D_s.shape[1] == 0:\n        return 0.0\n    recent = D_s[:, -1].astype(float)\n    past = D_s[:, :-1].astype(float) if D_s.shape[1] > 1 else recent.reshape(-1, 1)\n    if past.shape[1] > 0:\n        mean_past = np.mean(past, axis=1)\n    else:\n        mean_past = np.zeros(J)\n    window = min(past.shape[1], max(1, int(np.ceil(float(t) / float(T) * float(D_s.shape[1])))))\n    weights = np.exp(-np.arange(window, 0, -1, dtype=float) / max(1.0, float(window)))\n    weights = weights / np.sum(weights)\n    if past.shape[1] >= window:\n        recent_past = past[:, -window:]\n        weighted_mean = np.sum(recent_past * weights[None, :], axis=1)\n    else:\n        weighted_mean = np.sum(past * weights[-past.shape[1]:][None, :], axis=1)\n    delta_self = recent[j] - weighted_mean[j] if j < J else 0.0\n    cov_sum = 0.0\n    for k in range(J):\n        if k == j:\n            continue\n        delta_k = recent[k] - weighted_mean[k]\n        cov_sum += delta_self * delta_k * math.exp(-ca[i, j] / max(1.0, float(J)))\n    if past.shape[1] > 0:\n        cumulative = np.sum(past, axis=1) + recent\n    else:\n        cumulative = recent.copy()\n    pressure = float(np.sum(cumulative)) / max(1.0, float(J))\n    cost_price = ca[i, j] / max(1.0, np.mean(ca[i, :]) + 1e-6)\n    horizon_scale = 0.5 + 0.5 * float(t + 1) / float(T)\n    std_mean = float(np.mean(np.std(D_s, axis=1, ddof=0)))\n    denom = (1.0 + std_mean) * (1.0 + abs(cost_price))\n    value = horizon_scale * (cov_sum + pressure) / max(1e-6, denom)\n    feature = math.log(value + math.sqrt(value * value + 1.0))\n    return float(feature)"
+  ],
+  "y_coef": {
+    "obj": 911.4489221584022,
+    "x": {
+      "0": 1.0,
+      "1": 1.0,
+      "2": 0.0,
+      "3": 0.0,
+      "4": 0.0,
+      "5": -0.0
+    },
+    "u": {
+      "0": 150.0,
+      "1": 150.0,
+      "2": 0.0,
+      "3": 0.0,
+      "4": 0.0,
+      "5": 0.0
+    },
+    "a": {
+      "0": {
+        "0": 1.0,
+        "1": 0.0,
+        "2": 0.0,
+        "3": -0.0,
+        "4": 1.0,
+        "5": -0.0,
+        "6": 1.0,
+        "7": -0.0,
+        "8": 1.0,
+        "9": 1.0
+      },
+      "1": {
+        "0": -0.0,
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0,
+        "4": -0.0,
+        "5": 1.0,
+        "6": -0.0,
+        "7": 1.0,
+        "8": -0.0,
+        "9": -0.0
+      },
+      "2": {
+        "0": -0.0,
+        "1": 0.0,
+        "2": 0.0,
+        "3": -0.0,
+        "4": -0.0,
+        "5": -0.0,
+        "6": -0.0,
+        "7": 0.0,
+        "8": -0.0,
+        "9": -0.0
+      },
+      "3": {
+        "0": -0.0,
+        "1": 0.0,
+        "2": 0.0,
+        "3": -0.0,
+        "4": -0.0,
+        "5": -0.0,
+        "6": -0.0,
+        "7": -0.0,
+        "8": -0.0,
+        "9": -0.0
+      },
+      "4": {
+        "0": -0.0,
+        "1": 0.0,
+        "2": 0.0,
+        "3": -0.0,
+        "4": -0.0,
+        "5": -0.0,
+        "6": -0.0,
+        "7": 0.0,
+        "8": -0.0,
+        "9": -0.0
+      },
+      "5": {
+        "0": -0.0,
+        "1": -0.0,
+        "2": -0.0,
+        "3": -0.0,
+        "4": -0.0,
+        "5": -0.0,
+        "6": -0.0,
+        "7": -0.0,
+        "8": -0.0,
+        "9": -0.0
+      }
+    },
+    "y0": {
+      "0": {
+        "0": {
+          "0": 13.946075005060987,
+          "1": 0.0
+        },
+        "1": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "2": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "3": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "4": {
+          "0": 0.0,
+          "1": 25656.7144397315
+        },
+        "5": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "6": {
+          "0": 9.139446400054652,
+          "1": 341157.4924956335
+        },
+        "7": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "8": {
+          "0": 4.077898292992065,
+          "1": 0.0
+        },
+        "9": {
+          "0": 4.148802744216059,
+          "1": 327183.90023682197
+        }
+      },
+      "1": {
+        "0": {
+          "0": 0.0,
+          "1": -0.0
+        },
+        "1": {
+          "0": 23.820186539573772,
+          "1": 0.0
+        },
+        "2": {
+          "0": 20.68095727595419,
+          "1": 185719.51534234427
+        },
+        "3": {
+          "0": 16.435494631342706,
+          "1": 74456.02161811675
+        },
+        "4": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "5": {
+          "0": 10.862673465605726,
+          "1": 287969.5303467928
+        },
+        "6": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "7": {
+          "0": 6.749183844975545,
+          "1": 0.0
+        },
+        "8": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "9": {
+          "0": 0.0,
+          "1": 0.0
+        }
+      },
+      "2": {
+        "0": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "1": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "2": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "3": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "4": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "5": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "6": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "7": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "8": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "9": {
+          "0": 0.0,
+          "1": 0.0
+        }
+      },
+      "3": {
+        "0": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "1": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "2": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "3": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "4": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "5": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "6": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "7": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "8": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "9": {
+          "0": 0.0,
+          "1": 0.0
+        }
+      },
+      "4": {
+        "0": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "1": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "2": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "3": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "4": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "5": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "6": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "7": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "8": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "9": {
+          "0": 0.0,
+          "1": 0.0
+        }
+      },
+      "5": {
+        "0": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "1": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "2": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "3": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "4": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "5": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "6": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "7": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "8": {
+          "0": 0.0,
+          "1": 0.0
+        },
+        "9": {
+          "0": 0.0,
+          "1": 0.0
+        }
+      }
+    },
+    "y": {
+      "0": {
+        "0": {
+          "1": {
+            "0": 37.6330576396872,
+            "1": 1134.7602944606815,
+            "2": -19.714479057803953,
+            "3": -1306.5555746829339,
+            "4": -234.72230436817378,
+            "5": 1676.6014588830521
+          }
+        },
+        "1": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "2": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "3": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "4": {
+          "1": {
+            "0": -0.5582674393441202,
+            "1": 27.796983046434566,
+            "2": 0.39574274452897656,
+            "3": -19607.085542517063,
+            "4": -3.919034706244021,
+            "5": 19615.688312664035
+          }
+        },
+        "5": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "6": {
+          "1": {
+            "0": 54.19186984298399,
+            "1": 480.30754415819564,
+            "2": -19.679039084946687,
+            "3": -277653.52960374637,
+            "4": -394.8155481509109,
+            "5": 278212.73875834094
+          }
+        },
+        "7": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "8": {
+          "1": {
+            "0": 9.822475281174816,
+            "1": 406.8915957733464,
+            "2": -5.7731357693995395,
+            "3": -718.8616628796887,
+            "4": -83.98608281809325,
+            "5": 840.5965824238463
+          }
+        },
+        "9": {
+          "1": {
+            "0": 57.812401642161824,
+            "1": 94.99091910705499,
+            "2": -16.496619945982424,
+            "3": -219916.6837307781,
+            "4": 0.4142974459213753,
+            "5": 220510.4325588088
+          }
+        }
+      },
+      "1": {
+        "0": {
+          "1": {
+            "0": -0.0,
+            "1": -0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": -0.0
+          }
+        },
+        "1": {
+          "1": {
+            "0": 16.91037125527666,
+            "1": -682.3365838432251,
+            "2": -8.020750064043582,
+            "3": 125.86990879904727,
+            "4": 119.26151616113597,
+            "5": -19.614232405642497
+          }
+        },
+        "2": {
+          "1": {
+            "0": 52.130064428403166,
+            "1": -201.35876913662136,
+            "2": -16.643968566564958,
+            "3": -146245.7111779792,
+            "4": 138.4608701243022,
+            "5": 146655.1381540872
+          }
+        },
+        "3": {
+          "1": {
+            "0": 21.69474509123943,
+            "1": 172.48051954860784,
+            "2": -5.993115423680572,
+            "3": -51847.99257275678,
+            "4": -18.061440152824904,
+            "5": 52001.32546454238
+          }
+        },
+        "4": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "5": {
+          "1": {
+            "0": 80.26647890789991,
+            "1": 211.93306180613328,
+            "2": -19.766040585999512,
+            "3": -183139.90958830278,
+            "4": 101.11300911343318,
+            "5": 183707.5746132244
+          }
+        },
+        "6": {
+          "1": {
+            "0": -0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": -0.0
+          }
+        },
+        "7": {
+          "1": {
+            "0": 10.24884130037791,
+            "1": -395.87857081577636,
+            "2": -2.761716062027284,
+            "3": -440.77124627792557,
+            "4": 126.96403122361156,
+            "5": 444.80360177567036
+          }
+        },
+        "8": {
+          "1": {
+            "0": 0.0,
+            "1": -0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "9": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": -0.0,
+            "5": 0.0
+          }
+        }
+      },
+      "2": {
+        "0": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": -0.0
+          }
+        },
+        "1": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "2": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "3": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": -0.0,
+            "3": -0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "4": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "5": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "6": {
+          "1": {
+            "0": -0.0,
+            "1": 0.0,
+            "2": -0.0,
+            "3": -0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "7": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "8": {
+          "1": {
+            "0": -0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": -0.0
+          }
+        },
+        "9": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": -0.0,
+            "5": 0.0
+          }
+        }
+      },
+      "3": {
+        "0": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "1": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "2": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "3": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "4": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": -1.558643270613727e-08,
+            "3": 6.73245687030825e-07,
+            "4": 0.0,
+            "5": -6.756602978654665e-07
+          }
+        },
+        "5": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "6": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "7": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "8": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "9": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        }
+      },
+      "4": {
+        "0": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": -0.0,
+            "5": 0.0
+          }
+        },
+        "1": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "2": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "3": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": -0.0,
+            "5": -0.0
+          }
+        },
+        "4": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "5": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "6": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "7": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "8": {
+          "1": {
+            "0": 0.0,
+            "1": -0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": 0.0,
+            "5": -0.0
+          }
+        },
+        "9": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        }
+      },
+      "5": {
+        "0": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "1": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": -0.0,
+            "5": 0.0
+          }
+        },
+        "2": {
+          "1": {
+            "0": 0.0,
+            "1": -0.0,
+            "2": -0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "3": {
+          "1": {
+            "0": -0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": -0.0
+          }
+        },
+        "4": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "5": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "6": {
+          "1": {
+            "0": -0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "7": {
+          "1": {
+            "0": 0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": -0.0,
+            "5": -0.0
+          }
+        },
+        "8": {
+          "1": {
+            "0": -0.0,
+            "1": -0.0,
+            "2": -0.0,
+            "3": 0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        },
+        "9": {
+          "1": {
+            "0": -0.0,
+            "1": 0.0,
+            "2": 0.0,
+            "3": -0.0,
+            "4": 0.0,
+            "5": 0.0
+          }
+        }
+      }
+    }
+  },
+  "objective": 1469.8290413444306
+}

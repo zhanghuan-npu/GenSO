@@ -1,0 +1,242 @@
+{
+  "features": [
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    pairs = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            val = abs(z[j] - z[i]) / lag\n            weight = math.exp(-mu * lag)\n            pairs.append(val * weight)\n    if not pairs:\n        return 0.0\n    lse = math.log(sum(pairs))\n    var = sum(d) / t if t > 0 else 0.0\n    return float(lse * var)",
+      "generation": 0,
+      "description": "Computes decay-weighted log-sum-exp over all historical value pairs of absolute difference divided by lag, then multiplies by variance for a conservative volatility estimate.",
+      "rmse": 1.9636443659980396,
+      "r2": 0.8737800634369252
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lags = np.arange(1, t + 1, dtype=float)\n    diffs = np.abs(z - d)\n    scaled = diffs / lags\n    var = np.var(scaled) if t > 1 else 0.0\n    weights = np.exp(-0.5 * (scaled - np.max(scaled))) * np.exp(-0.5 * var)\n    return float(np.log(np.sum(weights) + 1e-12) * (1.0 + abs(mu)))",
+      "generation": 0,
+      "description": "Computes decay-weighted log-sum-exp of absolute relative differences over lag for all past pairs, scaled by variance to yield a conservative nonlinear volatility feature.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    log_terms = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            decay = math.exp(-mu * lag)\n            if decay > 0 and lag > 0:\n                val = abs(z[j] - z[i]) / lag\n                if val > 0:\n                    log_terms.append(math.log(val) + math.log(decay))\n                else:\n                    log_terms.append(-float('inf'))\n    if not log_terms:\n        return 0.0\n    m = max(log_terms)\n    lse = m + math.log(sum(math.exp(x - m) for x in log_terms if x > -float('inf')))\n    var = float(np.var(z)) if t > 1 else 0.0\n    return float(math.exp(lse) * var)",
+      "generation": 0,
+      "description": "Computes variance-scaled decay-weighted log-sum-exp of absolute lag-normalized differences from all past pairs for conservative volatility estimation.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    pairs = []\n    max_term = -np.inf\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            weight = np.exp(-mu * lag)\n            term = np.log(weight) - np.log(lag) + np.log(abs(z[j] - z[i]))\n            pairs.append(term)\n            if term > max_term:\n                max_term = term\n    if not pairs:\n        return 0.0\n    lse = max_term + np.log(sum(np.exp(term - max_term) for term in pairs))\n    variance = np.var(z) if t > 1 else 0.0\n    return np.exp(lse) * variance",
+      "generation": 0,
+      "description": "Computes variance-scaled, decay-weighted log-sum-exp of lag-normalized absolute differences between all historical pairs for conservative volatility estimation.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    max_lag = t\n    lags = np.arange(1, max_lag + 1)\n    diffs = np.abs(z - d)\n    terms = diffs / lags - mu * lags\n    lse = np.log(np.sum(np.exp(terms - np.max(terms)))) + np.max(terms)\n    var = np.var(z) if t > 0 else 0.0\n    return float(lse * var)",
+      "generation": 0,
+      "description": "Softened maximum of lag-normalized absolute historical differences, decay-weighted by recency and scaled by current variance, provides conservative volatility.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    \"\"\"\n    t: nonnegative integer, number of observations\n    z: 1D float array of length t, read-only\n    d: 1D float array of length t, read-only (decay weights)\n    mu: float, variance scale\n    \"\"\"\n    if t < 2:\n        return 0.0\n    \n    # Compute all pairwise lag-normalized absolute differences, weighted by decay\n    max_lag = t - 1\n    terms = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            abs_diff = abs(z[j] - z[i]) / lag\n            # Decay weight: use average of d[i] and d[j] for pair recency\n            weight = (d[i] + d[j]) / 2.0\n            terms.append(abs_diff + np.log(weight + 1e-12))\n    \n    # Log-sum-exp of terms\n    max_term = max(terms)\n    lse = max_term + np.log(sum(np.exp(term - max_term) for term in terms))\n    \n    # Multiply by variance\n    return float(mu * lse)",
+      "generation": 0,
+      "description": "Decay-weighted log-sum-exp over all historical pairs of lag-normalized absolute differences, scaled by current variance, yields conservative volatility.",
+      "rmse": 5.599358089753774,
+      "r2": -0.026310496307294207
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    total = 0.0\n    max_abs = 0.0\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            abs_diff = abs(z[j] - z[i]) / lag\n            if abs_diff > max_abs:\n                max_abs = abs_diff\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            abs_diff = abs(z[j] - z[i]) / lag\n            weight = math.exp(-mu * (t - 1 - j))\n            total += weight * math.exp(abs_diff - max_abs)\n    if total == 0.0:\n        return 0.0\n    lse = max_abs + math.log(total)\n    var = 0.0\n    mean = 0.0\n    for k in range(t):\n        mean += z[k]\n    mean /= t\n    for k in range(t):\n        var += (z[k] - mean) ** 2\n    var /= t\n    return lse * var",
+      "generation": 0,
+      "description": "Decay-weighted log-sum-exp of lag-normalized absolute differences across all historical pairs, multiplied by variance for conservative volatility.",
+      "rmse": 5.712087699775839,
+      "r2": -0.06805106952975737
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    diffs = np.abs(z[1:] - z[:-1])\n    lags = np.arange(1, t)\n    decay = np.exp(-mu * lags)\n    scaled = diffs / lags * decay\n    m = np.max(scaled)\n    lse = m + np.log(np.sum(np.exp(scaled - m)))\n    var = np.var(z) if t > 1 else 0.0\n    return float(lse * var)",
+      "generation": 0,
+      "description": "Computes log-sum-exp of absolute differences between past values scaled by inverse lag and decay weight, then multiplied by variance for conservative volatility estimation.",
+      "rmse": 5.665465238582379,
+      "r2": -0.05068720667895432
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    var = float(np.var(z)) if t > 1 else 0.0\n    terms = []\n    for i in range(t):\n        for j in range(i):\n            lag = i - j\n            diff = abs(z[i] - z[j]) / lag\n            weight = float(np.exp(-mu * lag))\n            terms.append(diff * weight)\n    if not terms:\n        return 0.0\n    m = float(np.max(terms))\n    lse = m + float(np.log(np.sum(np.exp(np.array(terms) - m))))\n    return float(lse * var)",
+      "generation": 0,
+      "description": "Decay-weighted log-sum-exp over historical pairs of absolute value difference divided by lag, scaled by variance, gives conservative volatility.",
+      "rmse": 5.665465238582379,
+      "r2": -0.05068720667895432
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    lags = np.arange(1, t)\n    diffs = np.abs(z[1:] - z[:-1])\n    scaled = diffs / lags\n    weights = np.exp(-mu * lags)\n    log_sum_exp = np.log(np.sum(weights * np.exp(scaled)))\n    var = np.var(z)\n    return float(log_sum_exp * var)",
+      "generation": 0,
+      "description": "Computes decay-weighted log-sum-exp of lag-normalized absolute differences across all past pairs, then scales by current variance for conservative volatility.",
+      "rmse": 5.656852788473997,
+      "r2": -0.047495195862563566
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lags = np.arange(1, t + 1, dtype=float)\n    diffs = np.abs(z - d)\n    ratios = diffs / lags\n    mx = np.max(ratios)\n    soft = mx + np.log(np.sum(np.exp(ratios - mx)))\n    coef = np.var(z) + np.var(d) + mu * mu\n    weight = 1.0 / (1.0 + float(t) * coef)\n    return float(soft * weight)",
+      "generation": 0,
+      "description": "Computes conservative feature from all past pairs using log-sum-exp softened maximum of absolute differences divided by lag, times variance-scaled decay weight.",
+      "rmse": 5.571783419084165,
+      "r2": -0.016227022527574908
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lags = np.arange(1, t + 1, dtype=float)\n    past_z = z[:t]\n    past_d = d[:t]\n    abs_rel_diff = np.abs(past_z - past_d) / np.maximum(np.abs(past_d), 1e-12)\n    terms = abs_rel_diff / lags + mu * lags\n    max_term = np.max(terms)\n    lse = max_term + np.log(np.sum(np.exp(terms - max_term)))\n    var = np.var(past_z) + np.var(past_d) + 1e-12\n    return float(lse * var)",
+      "generation": 0,
+      "description": "",
+      "rmse": 5.57178556727008,
+      "r2": -0.01622780613484487
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    terms = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            if lag > 0:\n                diff = abs(z[j] - z[i]) / lag\n                weight = mu * (t - 1 - j)\n                if weight > 0:\n                    terms.append(diff - weight)\n    if not terms:\n        return 0.0\n    max_term = max(terms)\n    lse = max_term + math.log(sum(math.exp(term - max_term) for term in terms))\n    var = float(np.var(d)) if t > 1 else 0.0\n    return lse * var if var > 0 else lse",
+      "generation": 0,
+      "description": "Computes a decay-weighted log-sum-exp over all historical value pairs of absolute difference divided by lag, then multiplies by variance for a conservative volatility estimate.",
+      "rmse": 5.636359646315111,
+      "r2": -0.03991939873392858
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    diffs = np.abs(z[:, None] - z[None, :])\n    lags = np.abs(np.arange(t)[:, None] - np.arange(t)[None, :])\n    lags = np.where(lags == 0, 1e-12, lags)\n    ratios = diffs / lags\n    weights = np.exp(-mu * lags)\n    total = np.log(np.sum(weights * np.exp(ratios)))\n    var = np.var(d) if t > 1 else 1.0\n    return float(total * var)",
+      "generation": 0,
+      "description": "Computes decay-weighted log-sum-exp over all past value pairs of absolute difference divided by lag, then scales by variance for a conservative volatility feature.",
+      "rmse": 5.628710220701615,
+      "r2": -0.03709864610769564
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    logits = []\n    max_logit = -float('inf')\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            diff = abs(z[i] - z[j]) / lag\n            decay = 0.5 ** lag\n            logit = math.log(decay) + math.log(diff)\n            logits.append(logit)\n            if logit > max_logit:\n                max_logit = logit\n    if max_logit == -float('inf'):\n        return 0.0\n    total = 0.0\n    for logit in logits:\n        total += math.exp(logit - max_logit)\n    lse = max_logit + math.log(total)\n    var = float(np.var(d)) if t > 1 else 0.0\n    return lse * (1.0 + var)",
+      "generation": 0,
+      "description": "Computes decay-weighted log-sum-exp of lag-normalized absolute differences between all historical pairs, scaled by current variance to yield a conservative volatility estimate.",
+      "rmse": 5.603566200846912,
+      "r2": -0.027853691577081285
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    lags = np.arange(1, t + 1, dtype=float)\n    scaled = np.abs(z - d) / lags\n    variance = np.var(scaled) if t > 1 else 0.0\n    weights = np.exp(-0.5 * (scaled - np.max(scaled))) * np.exp(-0.5 * variance)\n    return float(np.log(np.sum(weights) + 1e-12) * (1.0 + abs(mu)))",
+      "generation": 1,
+      "description": "Computes decay-weighted log-sum-exp of scaled absolute differences between paired arrays over increasing lags, normalized by their variance and shifted by the absolute drift term.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    var = mu * mu\n    if var == 0.0:\n        return 0.0\n    max_val = -np.inf\n    weighted_vals = []\n    for j in range(t):\n        for i in range(j):\n            lag = j - i\n            diff = abs(z[j] - z[i]) / lag\n            decay = np.exp(-0.1 * lag)\n            weighted = diff * decay\n            weighted_vals.append(weighted)\n            if weighted > max_val:\n                max_val = weighted\n    if max_val == -np.inf:\n        return 0.0\n    log_sum_exp = max_val + np.log(np.sum(np.exp(np.array(weighted_vals) - max_val)))\n    return float(log_sum_exp * var)",
+      "generation": 1,
+      "description": "Computes decay-weighted log-sum-exp of absolute differences between all historical value pairs divided by their time lag, then scales by current variance for conservative volatility estimation.",
+      "rmse": 5.598692827926907,
+      "r2": -0.02606663812749277
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    total = 0.0\n    pair_count = 0\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            decay = math.exp(-mu * lag)\n            if decay > 0 and lag > 0:\n                total += decay * math.log(abs(z[j] - z[i]) / lag)\n                pair_count += 1\n    if pair_count == 0:\n        return 0.0\n    var = float(np.var(z)) if t > 1 else 0.0\n    return float(var * math.exp(total / pair_count))",
+      "generation": 2,
+      "description": "Computes variance-scaled exponential of log-sum-exp over decay-weighted log absolute lag-normalized differences between all past pairs, yielding a conservative volatility estimate.",
+      "rmse": 5.665781826467441,
+      "r2": -0.05080463538797764
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    log_terms = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            decay = math.exp(-mu * lag)\n            if decay > 0 and lag > 0:\n                val = abs(z[j] - z[i]) / lag\n                if val > 0:\n                    log_terms.append(math.log(val) + math.log(decay))\n                else:\n                    log_terms.append(-float('inf'))\n    if not log_terms:\n        return 0.0\n    m = max(log_terms)\n    lse = m + math.log(sum(math.exp(x - m) for x in log_terms if x > -float('inf')))\n    scale = math.exp(-mu)\n    mean_lag_diff = 0.0\n    count = 0\n    for i in range(t - 1):\n        lag = 1\n        decay = scale ** lag\n        diff = abs(z[i + 1] - z[i]) / lag\n        mean_lag_diff += decay * diff\n        count += decay\n    if count > 0:\n        mean_lag_diff /= count\n    return float(math.exp(lse) * (mean_lag_diff ** 2 + 1e-12))",
+      "generation": 3,
+      "description": "Computes volatility as variance times exponential log-sum-exp of decay-weighted absolute z-differences normalized by lag over all past pairs.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    pairs = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            val = abs(z[j] - z[i]) / lag\n            weight = math.exp(-mu * lag)\n            pairs.append(val * weight)\n    if not pairs:\n        return 0.0\n    var = sum(d) / t\n    lse = math.log(sum(pairs))\n    return float(lse * var)",
+      "generation": 3,
+      "description": "Computes a decay-weighted log-sum of absolute historical differences divided by lag, then multiplies by variance to yield a conservative volatility estimate.",
+      "rmse": 1.9636443659980396,
+      "r2": 0.8737800634369252
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    log_terms = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            decay = math.exp(-mu * lag)\n            val = abs(z[j] - z[i]) / lag\n            if val > 0:\n                log_terms.append(math.log(val) - mu * lag)\n    if not log_terms:\n        return 0.0\n    m = max(log_terms)\n    lse = m + math.log(sum(math.exp(x - m) for x in log_terms))\n    var = float(np.var(z)) if t > 1 else 0.0\n    return float(math.exp(lse) * var)",
+      "generation": 3,
+      "description": "Measures volatility by variance-scaling the log-sum-exp of exponentially decayed absolute pairwise lag-normalized differences in z.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    diffs = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            decay = math.exp(-mu * lag)\n            val = abs(z[j] - z[i]) / lag\n            diffs.append(decay * val)\n    if not diffs:\n        return 0.0\n    lse = math.log(sum(diffs))\n    var = float(np.var(z))\n    return float(math.exp(lse) * var)",
+      "generation": 4,
+      "description": "Computes a variance-weighted log-sum-exp of exponentially decayed absolute lag-normalized differences between all past pairs, returning a conservative volatility estimate.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    decayed_vals = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            decay = math.exp(-mu * lag)\n            if decay > 0 and lag > 0:\n                val = abs(z[j] - z[i]) / lag\n                if val > 0:\n                    decayed_vals.append(decay * val)\n    if not decayed_vals:\n        return 0.0\n    lse = math.log(sum(decayed_vals))\n    var = float(np.var(z))\n    return float(math.exp(lse) * var)",
+      "generation": 5,
+      "description": "Computes variance-scaled log-sum-exp of exponentially decayed absolute lag-normalized pairwise differences across the historical series, returning zero when no terms exist.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    pairs = 0.0\n    max_term = -np.inf\n    terms = []\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            weight = np.exp(-mu * lag)\n            term = np.log(weight) - np.log(lag) + np.log(abs(z[j] - z[i]))\n            terms.append(term)\n            if term > max_term:\n                max_term = term\n    if not terms:\n        return 0.0\n    lse = max_term + np.log(sum(np.exp(term - max_term) for term in terms))\n    variance = np.var(z) if t > 1 else 0.0\n    return np.exp(lse) * variance",
+      "generation": 5,
+      "description": "Computes variance-scaled, decay-weighted log-sum-exp of lag-normalized absolute differences between all historical pairs for conservative volatility estimation.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    max_term = -np.inf\n    total = 0.0\n    for i in range(t):\n        for j in range(i + 1, t):\n            lag = j - i\n            weight = np.exp(-mu * lag)\n            term = np.log(weight) - np.log(lag) + np.log(abs(z[j] - z[i]))\n            if term > max_term:\n                max_term = term\n            total += np.exp(term - max_term)\n    lse = max_term + np.log(total)\n    variance = np.var(z) if t > 1 else 0.0\n    return np.exp(lse) * variance",
+      "generation": 5,
+      "description": "Computes variance-scaled log-sum-exp of decay-weighted lag-normalized absolute differences between all historical pairs for conservative volatility estimation.",
+      "rmse": 5.542883735983095,
+      "r2": -0.005712444988542176
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    weights = np.exp(-np.arange(t)[::-1])\n    signed = (z - mu) * d\n    denom = np.sum(weights * np.abs(z - mu)) + 1.0\n    return float(np.sum(weights * signed) / denom)",
+      "generation": 10,
+      "description": "Computes exponentially weighted cumulative ratio of signed deviations from mu, normalizing by decaying sum of absolute deviations plus one.",
+      "rmse": 1.801431085806917,
+      "r2": 0.8937723457627252
+    }
+  ],
+  "invalid_features": [],
+  "subsets": {
+    "all": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    weights = np.exp(-np.arange(t)[::-1])\n    signed = (z - mu) * d\n    denom = np.sum(weights * np.abs(z - mu)) + 1.0\n    return float(np.sum(weights * signed) / denom)",
+      "generation": 10,
+      "description": "Computes exponentially weighted cumulative ratio of signed deviations from mu, normalizing by decaying sum of absolute deviations plus one.",
+      "rmse": 1.801431085806917,
+      "r2": 0.8937723457627252,
+      "count": 26,
+      "archived": 26
+    },
+    "last_generation": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    weights = np.exp(-np.arange(t)[::-1])\n    signed = (z - mu) * d\n    denom = np.sum(weights * np.abs(z - mu)) + 1.0\n    return float(np.sum(weights * signed) / denom)",
+      "generation": 10,
+      "description": "Computes exponentially weighted cumulative ratio of signed deviations from mu, normalizing by decaying sum of absolute deviations plus one.",
+      "rmse": 1.801431085806917,
+      "r2": 0.8937723457627252,
+      "count": 12,
+      "archived": 12
+    },
+    "selected": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    weights = np.exp(-np.arange(t)[::-1])\n    signed = (z - mu) * d\n    denom = np.sum(weights * np.abs(z - mu)) + 1.0\n    return float(np.sum(weights * signed) / denom)",
+      "generation": 10,
+      "description": "Computes exponentially weighted cumulative ratio of signed deviations from mu, normalizing by decaying sum of absolute deviations plus one.",
+      "rmse": 1.801431085806917,
+      "r2": 0.8937723457627252,
+      "count": 1,
+      "archived": 1
+    }
+  },
+  "reported_metrics": {
+    "all": {
+      "rmse": "1.801431",
+      "r2": "0.893772"
+    },
+    "last_generation": {
+      "rmse": "1.801431",
+      "r2": "0.893772"
+    },
+    "selected": {
+      "rmse": "1.801431",
+      "r2": "0.893772"
+    }
+  },
+  "horizon": 20,
+  "alpha": 0.25,
+  "method": "Inventory + a0.25_GenSO-z",
+  "run_id": 3,
+  "fitting_paths": 50,
+  "test_paths": 1000,
+  "periods": [
+    2,
+    20
+  ],
+  "source_summary": "t20_a0.25_GenSO-z_3.json",
+  "source_evolution": "t20_a0.25_GenSO-z_\u6f14\u5316_3.zip"
+}

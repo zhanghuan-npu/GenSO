@@ -1,0 +1,123 @@
+{
+  "features": [
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    recent = d[-1] - mu\n    sign = 1.0 if recent >= 0.0 else -1.0\n    magnitude = math.log1p(abs(recent))\n    if t >= 2:\n        lag_catch = (z[-1] + z[-2]) * 0.5\n        magnitude += 0.15 * lag_catch / (1.0 + abs(lag_catch))\n    return float(sign * magnitude / 3.0)",
+      "generation": 0,
+      "description": "Blend sign-persistent recent demand moves above nominal with lagged innovation catch-up, forming a bounded mean-reversion correction that vanishes initially.",
+      "rmse": 6.140972555009685,
+      "r2": 0.8628379114887621
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t < 2:\n        return 0.0\n    demand_dev = d[-1] - mu\n    if z.size >= 2:\n        demand_dev -= z[-2]\n    scale = 1.0 / (1.0 + abs(demand_dev))\n    return float(math.tanh(demand_dev * scale) * (1.0 + math.log1p(t)))",
+      "generation": 0,
+      "description": "Compares last demand deviation from nominal with twice-lagged innovation to detect persistent shock echo for cautious order correction.",
+      "rmse": 10.696095224538855,
+      "r2": 0.5838879449607184
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    window = 6\n    lookback = min(t, window)\n    recent = d[-lookback:]\n    weights = np.exp(-np.arange(lookback, 0, -1) / 2.0)\n    weights = weights / np.sum(weights)\n    return float(np.dot(recent - mu, weights))",
+      "generation": 0,
+      "description": "Exponential trailing demand deviation from nominal smoothed over six lags to capture medium-horizon imbalance and issue a correction signal.",
+      "rmse": 2.3618826781480196,
+      "r2": 0.9797102629558105
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    if t == 1:\n        return float(d[0] - mu)\n    alpha = 0.6\n    smoothed = float(d[0])\n    for i in range(1, t - 1):\n        smoothed = alpha * float(d[i]) + (1.0 - alpha) * smoothed\n    deviation = float(d[-1]) - smoothed\n    scale = 12.0 * math.sqrt(float(t))\n    if scale < 1e-9:\n        return 0.0\n    return float(max(-1.0, min(1.0, deviation / scale)))",
+      "generation": 0,
+      "description": "Recent trend-adjusted deviation between last demand and exponentially smoothed prior demand, yielding a bounded momentum signal for order timing corrections.",
+      "rmse": 15.520249734315827,
+      "r2": 0.12389292656320783
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    if t == 1:\n        return float(d[-1] - mu)\n    latest_demand_dev = d[-1] - mu\n    latest_z = z[-1]\n    prev_z = z[-2] if t >= 2 else 0.0\n    weighted = 0.6 * latest_demand_dev + 0.25 * latest_z + 0.15 * prev_z\n    scale = 1.0 + 0.1 * max(-10.0, min(10.0, latest_z))\n    if abs(scale) < 1e-9:\n        scale = 1.0\n    return float(weighted / scale)",
+      "generation": 0,
+      "description": "Exponentially weighted recent demand surprise, using last demand and latest two innovations to capture short-term autoregressive momentum for order adjustments.",
+      "rmse": 727.5449366172405,
+      "r2": -1924.2158191759074
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    cum_innovation = float(np.sum(z))\n    mean_innovation = cum_innovation / float(t)\n    signal = math.tanh(mean_innovation / 12.0)\n    return signal",
+      "generation": 1,
+      "description": "Computes cumulative average innovation over all observed periods, scaled and clamped, to capture persistent demand bias for inventory order adjustment.",
+      "rmse": 0.37874313776021756,
+      "r2": 0.9994782657805915
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    recent = d[-1] - mu\n    if t >= 2:\n        momentum = (z[-1] + z[-2]) * 0.5\n    else:\n        momentum = z[-1] * 0.5\n    blend = 0.7 * recent + 0.3 * momentum\n    return float(blend / (1.0 + math.log1p(t)))",
+      "generation": 1,
+      "description": "Blend cumulative recent demand deviation from nominal with damped innovation momentum, returning a bounded mean-reversion signal that vanishes at t=0.",
+      "rmse": 2.711499684796605,
+      "r2": 0.9732589230959551
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    recent = d[-1] - mu\n    sign = 1.0 if recent >= 0.0 else -1.0\n    magnitude = math.log1p(abs(recent))\n    if t >= 2:\n        prior_shock = abs(z[-2])\n        current_shock = abs(z[-1]) if t >= 1 else 0.0\n        ratio = 0.0\n        denom = 1.0 + prior_shock\n        ratio = current_shock / denom\n        magnitude *= 1.0 + 0.25 * ratio\n    clipped = min(magnitude, 5.0)\n    return float(sign * clipped / 2.0)",
+      "generation": 2,
+      "description": "Transform recent demand deviation into a damped, sign-corrected momentum signal that compares current shock strength against prior shock volatility, starting at zero.",
+      "rmse": 7.077800051280678,
+      "r2": 0.8177966508630748
+    },
+    {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    recent = d[-1] - mu\n    sign = 1.0 if recent >= 0.0 else -1.0\n    magnitude = math.log1p(abs(recent))\n    if t >= 2:\n        ewma = 0.6 * z[-1] + 0.4 * z[-2]\n        magnitude += 0.05 * ewma / (1.0 + abs(ewma))\n        if t >= 3:\n            sum_sq = z[-1] * z[-1] + z[-2] * z[-2] + z[-3] * z[-3]\n            magnitude += 0.01 * math.sqrt(sum_sq) / (1.0 + math.sqrt(sum_sq))\n    return float(sign * magnitude / 5.0)",
+      "generation": 8,
+      "description": "Bounded exponentially weighted recent demand shock filter plus latest innovation tail adjustment, yielding a normalized mean-reversion signal that is zero at t=0.",
+      "rmse": 6.120877569677559,
+      "r2": 0.863734108463242
+    }
+  ],
+  "invalid_features": [],
+  "subsets": {
+    "all": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    cum_innovation = float(np.sum(z))\n    mean_innovation = cum_innovation / float(t)\n    signal = math.tanh(mean_innovation / 12.0)\n    return signal",
+      "generation": 1,
+      "description": "Computes cumulative average innovation over all observed periods, scaled and clamped, to capture persistent demand bias for inventory order adjustment.",
+      "rmse": 0.37874313776021756,
+      "r2": 0.9994782657805915,
+      "count": 9,
+      "archived": 9
+    },
+    "last_generation": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    recent = d[-1] - mu\n    sign = 1.0 if recent >= 0.0 else -1.0\n    magnitude = math.log1p(abs(recent))\n    if t >= 2:\n        ewma = 0.6 * z[-1] + 0.4 * z[-2]\n        magnitude += 0.05 * ewma / (1.0 + abs(ewma))\n        if t >= 3:\n            sum_sq = z[-1] * z[-1] + z[-2] * z[-2] + z[-3] * z[-3]\n            magnitude += 0.01 * math.sqrt(sum_sq) / (1.0 + math.sqrt(sum_sq))\n    return float(sign * magnitude / 5.0)",
+      "generation": 8,
+      "description": "Bounded exponentially weighted recent demand shock filter plus latest innovation tail adjustment, yielding a normalized mean-reversion signal that is zero at t=0.",
+      "rmse": 6.120877569677559,
+      "r2": 0.863734108463242,
+      "count": 2,
+      "archived": 2
+    },
+    "selected": {
+      "code": "def get_feature(t: int, z: np.ndarray, d: np.ndarray, mu: float) -> float:\n    if t == 0:\n        return 0.0\n    recent = d[-1] - mu\n    sign = 1.0 if recent >= 0.0 else -1.0\n    magnitude = math.log1p(abs(recent))\n    if t >= 2:\n        ewma = 0.6 * z[-1] + 0.4 * z[-2]\n        magnitude += 0.05 * ewma / (1.0 + abs(ewma))\n        if t >= 3:\n            sum_sq = z[-1] * z[-1] + z[-2] * z[-2] + z[-3] * z[-3]\n            magnitude += 0.01 * math.sqrt(sum_sq) / (1.0 + math.sqrt(sum_sq))\n    return float(sign * magnitude / 5.0)",
+      "generation": 8,
+      "description": "Bounded exponentially weighted recent demand shock filter plus latest innovation tail adjustment, yielding a normalized mean-reversion signal that is zero at t=0.",
+      "rmse": 6.120877569677559,
+      "r2": 0.863734108463242,
+      "count": 1,
+      "archived": 1
+    }
+  },
+  "reported_metrics": {
+    "all": {
+      "rmse": "0.378743",
+      "r2": "0.999478"
+    },
+    "last_generation": {
+      "rmse": "6.120878",
+      "r2": "0.863734"
+    },
+    "selected": {
+      "rmse": "6.120878",
+      "r2": "0.863734"
+    }
+  },
+  "horizon": 20,
+  "alpha": 0.75,
+  "method": "Inventory + a0.75_GenSO-z",
+  "run_id": 3,
+  "fitting_paths": 50,
+  "test_paths": 1000,
+  "periods": [
+    2,
+    20
+  ],
+  "source_summary": "t20_a0.75_GenSO-z_3.json",
+  "source_evolution": "t20_a0.75_GenSO-z_\u6f14\u5316_3.zip"
+}
